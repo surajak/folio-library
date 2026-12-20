@@ -1,6 +1,6 @@
 // Deliberately not marked "server-only": src/lib/bootstrap.ts consumes grantFirstAdmin from
 // CLI scripts (scripts/db-setup.ts, scripts/admin-grant.ts), where the marker throws under tsx.
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { activity, invitations, libraries, users, type Invitation, type Role } from "@/lib/db/schema";
 import { activityText, keyParam } from "@/i18n/stored";
@@ -140,7 +140,7 @@ export async function listInvitations(db: DB): Promise<InvitationView[]> {
 export async function claimInvitations(db: DB, email: string): Promise<Role | null> {
   const normalized = normalizeEmail(email);
   return db.transaction(async (tx) => {
-    const [user] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.email, normalized)).limit(1);
+    const [user] = await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.email, normalized)).limit(1);
     if (!user) return null;
 
     const now = new Date();
@@ -162,8 +162,16 @@ export async function claimInvitations(db: DB, email: string): Promise<Role | nu
       .returning({ role: invitations.role });
     if (!consumed) return null;
 
-    const role = user.role ?? consumed.role;
-    if (user.role === null) await tx.update(users).set({ role }).where(eq(users.id, user.id));
+    const [updatedUser] = await tx
+      .update(users)
+      .set({ role: consumed.role })
+      .where(and(eq(users.id, user.id), isNull(users.role)))
+      .returning({ role: users.role });
+    const [retainedUser] = updatedUser
+      ? [updatedUser]
+      : await tx.select({ role: users.role }).from(users).where(eq(users.id, user.id)).limit(1);
+    if (!retainedUser?.role) throw new Error("User role was not retained while claiming invitation");
+    const role = retainedUser.role;
     await tx.insert(activity).values({
       libraryId: invite.libraryId,
       actorId: user.id,

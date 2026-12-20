@@ -1,11 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import type { DB } from "@/lib/db/client";
 import { createTestDb, makeLibrary, makeUser } from "./helpers/db";
 import { invitations, users } from "@/lib/db/schema";
 import { claimInvitations, createInvitation, grantFirstAdmin, listInvitations, normalizeEmail, revokeInvitation } from "@/lib/invitations";
 
 // Each test boots and migrates its own in-memory Postgres; allow for load in the full suite.
 const TIMEOUT = 60_000;
+type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
+
+function interleaveRoleAssignment(query: object, tx: Tx, state: { isUserSelect: boolean; injected: boolean }): object {
+  return new Proxy(query, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (property === "then" && typeof value === "function") {
+        return (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          Promise.resolve(Reflect.apply(value, target, [])).then(async (rows: unknown) => {
+            const user = (rows as { id: string }[])[0];
+            if (state.isUserSelect && !state.injected && user) {
+              state.injected = true;
+              await tx.execute(sql`update users set role = 'admin' where id = ${user.id}`);
+            }
+            return rows;
+          }).then(resolve, reject);
+      }
+      if (typeof value === "function") {
+        return (...args: unknown[]) => {
+          if (property === "from" && args[0] === users) state.isUserSelect = true;
+          const result: unknown = Reflect.apply(value, target, args);
+          return typeof result === "object" && result !== null
+            ? interleaveRoleAssignment(result, tx, state)
+            : result;
+        };
+      }
+      return value;
+    },
+  });
+}
 
 describe("invitations", () => {
   it("normalizes email and sets a seven-day expiry", async () => {
@@ -77,6 +108,37 @@ describe("invitations", () => {
 
     expect(await claimInvitations(db, reader.email)).toBe("admin");
     expect((await db.select({ role: users.role }).from(users).where(eq(users.id, reader.id)))[0]?.role).toBe("admin");
+  }, TIMEOUT);
+  it("keeps a role assigned after the initial read while claiming", async () => {
+    const db = await createTestDb();
+    const lib = await makeLibrary(db);
+    const admin = await makeUser(db, lib.id, "admin");
+    const [reader] = await db.insert(users).values({ email: "raced@example.com" }).returning();
+    await db.insert(invitations).values({
+      libraryId: lib.id,
+      email: reader.email,
+      role: "member",
+      createdBy: admin.id,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+    const state = { isUserSelect: false, injected: false };
+    const raceDb = {
+      transaction: (callback: (tx: Tx) => Promise<unknown>) =>
+        db.transaction((tx) => callback(new Proxy(tx, {
+          get(target, property) {
+            const value: unknown = Reflect.get(target, property, target);
+            if (property === "select" && typeof value === "function") {
+              return (...args: unknown[]) =>
+                interleaveRoleAssignment(Reflect.apply(value, target, args) as object, target, state);
+            }
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        }))),
+    } as unknown as DB;
+
+    expect(await claimInvitations(raceDb, reader.email)).toBe("admin");
+    expect((await db.select({ role: users.role }).from(users).where(eq(users.id, reader.id)))[0]?.role).toBe("admin");
+    expect(state.injected).toBe(true);
   }, TIMEOUT);
   it("only one concurrent bootstrap grant succeeds", async () => {
     const db = await createTestDb();
