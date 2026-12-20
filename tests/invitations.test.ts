@@ -41,8 +41,8 @@ function interleaveRoleAssignment(query: object, tx: Tx, state: { isUserSelect: 
 describe("invitations", () => {
   it("normalizes email and sets a seven-day expiry", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     const invite = await createInvitation(db, { email: "  Reader@Example.COM ", role: "librarian", createdBy: admin.id });
     expect(normalizeEmail("  Reader@Example.COM ")).toBe("reader@example.com");
     expect(invite.email).toBe("reader@example.com");
@@ -50,15 +50,15 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("refuses invite for an existing member", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
-    const reader = await makeUser(db, lib.id, "member");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
+    const reader = await makeUser(db, "member");
     await expect(createInvitation(db, { email: reader.email, role: "admin", createdBy: admin.id })).rejects.toThrow();
   }, TIMEOUT);
   it("stores the invited role on the user when claimed", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     await createInvitation(db, { email: "r@example.com", role: "librarian", createdBy: admin.id });
     const [reader] = await db.insert(users).values({ email: "r@example.com" }).returning();
 
@@ -69,8 +69,8 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("does not claim an expired invite", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     const invite = await createInvitation(db, { email: "late@example.com", role: "member", createdBy: admin.id });
     await db.execute(`update invitations set expires_at = now() - interval '1 day' where id = '${invite.id}'`);
     const [reader] = await db.insert(users).values({ email: "late@example.com" }).returning();
@@ -79,8 +79,8 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("revoke then reissue succeeds", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     const first = await createInvitation(db, { email: "again@example.com", role: "member", createdBy: admin.id });
     await revokeInvitation(db, first.id);
     const second = await createInvitation(db, { email: "again@example.com", role: "member", createdBy: admin.id });
@@ -88,15 +88,15 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("rejects a second active invitation for the same email", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     await createInvitation(db, { email: "duplicate@example.com", role: "member", createdBy: admin.id });
     await expect(createInvitation(db, { email: " DUPLICATE@example.com ", role: "librarian", createdBy: admin.id })).rejects.toThrow();
   }, TIMEOUT);
   it("does not downgrade an existing role when claimed", async () => {
     const db = await createTestDb();
     const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    const admin = await makeUser(db, "admin");
     const [reader] = await db.insert(users).values({ email: "existing@example.com", role: "admin" }).returning();
     await db.insert(invitations).values({
       libraryId: lib.id,
@@ -112,7 +112,7 @@ describe("invitations", () => {
   it("keeps a role assigned after the initial read while claiming", async () => {
     const db = await createTestDb();
     const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    const admin = await makeUser(db, "admin");
     const [reader] = await db.insert(users).values({ email: "raced@example.com" }).returning();
     await db.insert(invitations).values({
       libraryId: lib.id,
@@ -142,9 +142,9 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("only one concurrent bootstrap grant succeeds", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const one = await makeUser(db, lib.id, null);
-    const two = await makeUser(db, lib.id, null);
+    await makeLibrary(db);
+    const one = await makeUser(db, null);
+    const two = await makeUser(db, null);
     const results = await Promise.all([
       grantFirstAdmin(db, one.id, one.email),
       grantFirstAdmin(db, two.id, two.email),

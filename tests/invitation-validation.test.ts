@@ -43,7 +43,7 @@ describe("createInvitationAction", () => {
   it("creates the invitee's user row and records the invite with them as the audit subject", async () => {
     const db = await getDb();
     const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    const admin = await makeUser(db, "admin");
     vi.mocked(authorize).mockResolvedValue({
       id: admin.id,
       name: admin.name ?? admin.email,
@@ -69,7 +69,7 @@ describe("createInvitationAction", () => {
   it("reuses an existing user row when creating an invitation", async () => {
     const db = await getDb();
     const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    const admin = await makeUser(db, "admin");
     const [existingUser] = await db.insert(users).values({ email: "existing-invitee@example.com" }).returning();
     vi.mocked(authorize).mockResolvedValue({
       id: admin.id,
@@ -93,7 +93,7 @@ describe("createInvitationAction", () => {
   it("denies invitation creation for a caller without users:manage", async () => {
     const db = await getDb();
     const lib = await makeLibrary(db);
-    const member = await makeUser(db, lib.id, "member");
+    const member = await makeUser(db, "member");
     const caller: CurrentUser = {
       id: member.id,
       name: member.name ?? member.email,
@@ -117,13 +117,13 @@ describe("createInvitationAction", () => {
   it("denies invitation revocation for a caller without users:manage", async () => {
     const db = await getDb();
     const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    const admin = await makeUser(db, "admin");
     const invite = await createInvitation(db, {
       email: "denied-revoke@example.com",
       role: "member",
       createdBy: admin.id,
     });
-    const member = await makeUser(db, lib.id, "member");
+    const member = await makeUser(db, "member");
     const caller: CurrentUser = {
       id: member.id,
       name: member.name ?? member.email,

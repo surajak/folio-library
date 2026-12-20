@@ -59,7 +59,7 @@ const borrow = (bookId: string, userId: string, extra: { actorId?: string; barco
 describe("borrowing", () => {
   it("borrows without a library id and keeps the loan limit", async () => {
     await db.update(libraries).set({ maxLoans: 1 }).where(eq(libraries.id, lib.id));
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const first = await makeBook(db, lib.id);
     const second = await makeBook(db, lib.id);
 
@@ -69,7 +69,7 @@ describe("borrowing", () => {
   });
 
   it("lends a copy for the library's loan period and reduces availability", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const book = await makeBook(db, lib.id, 2);
 
     const before = Date.now();
@@ -85,7 +85,7 @@ describe("borrowing", () => {
 
   it("uses current circulation settings for loan limits", async () => {
     await db.update(libraries).set({ loanDays: 21, maxLoans: 1 }).where(eq(libraries.id, lib.id));
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const [a, b] = [await makeBook(db, lib.id), await makeBook(db, lib.id)];
 
     const { loan } = await borrow(a.id, member.id);
@@ -94,8 +94,8 @@ describe("borrowing", () => {
   });
 
   it("records the librarian and the exact copy when staff check a book out", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
     const book = await makeBook(db, lib.id, 3);
     const all = await db.query.copies.findMany({ where: eq(copies.bookId, book.id) });
 
@@ -107,7 +107,7 @@ describe("borrowing", () => {
   });
 
   it("never lends a withdrawn or lost copy", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const book = await makeBook(db, lib.id, 2);
     const all = await db.query.copies.findMany({ where: eq(copies.bookId, book.id) });
     await db.update(copies).set({ status: "withdrawn" }).where(eq(copies.id, all[0].id));
@@ -118,7 +118,7 @@ describe("borrowing", () => {
   });
 
   it("refuses when every copy is on loan", async () => {
-    const [a, b] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [a, b] = [await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     await borrow(book.id, a.id);
 
@@ -126,7 +126,7 @@ describe("borrowing", () => {
   });
 
   it("refuses a second copy of a book the member already has", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const book = await makeBook(db, lib.id, 3);
     await borrow(book.id, member.id);
 
@@ -134,14 +134,14 @@ describe("borrowing", () => {
   });
 
   it("enforces the loan limit", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     for (let i = 0; i < lib.maxLoans; i++) await borrow((await makeBook(db, lib.id)).id, member.id);
 
     await expect(borrow((await makeBook(db, lib.id)).id, member.id)).rejects.toThrow(/Loan limit reached/);
   });
 
   it("blocks new loans while the member has an overdue book", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -3);
     const book = await makeBook(db, lib.id);
 
@@ -150,8 +150,8 @@ describe("borrowing", () => {
   });
 
   it("blocks new loans while unpaid fines reach the library's limit", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
     const book = await makeBook(db, lib.id);
     await addFine({ userId: member.id, amountCents: lib.blockAtCents - 1, reason: "damaged", actorId: librarian.id });
     const { loan } = await borrow(book.id, member.id); // just under the limit: fine
@@ -165,7 +165,7 @@ describe("borrowing", () => {
   });
 
   it("never lends the last copy twice when two requests arrive together", async () => {
-    const [a, b] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [a, b] = [await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
 
     const results = await Promise.allSettled([borrow(book.id, a.id), borrow(book.id, b.id)]);
@@ -177,7 +177,7 @@ describe("borrowing", () => {
 
 describe("returning and fines", () => {
   it("returns a loan without a library id and still charges late fines", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -3);
 
     const result = await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
@@ -186,7 +186,7 @@ describe("returning and fines", () => {
   });
 
   it("closes the loan and frees the copy, with no fee when on time", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const book = await makeBook(db, lib.id);
     const { loan } = await borrow(book.id, member.id);
 
@@ -198,7 +198,7 @@ describe("returning and fines", () => {
   });
 
   it("charges a late fee per calendar day and notifies the member", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -3);
 
     const result = await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
@@ -211,7 +211,7 @@ describe("returning and fines", () => {
 
   it("applies the grace period and the cap", async () => {
     await db.update(libraries).set({ finePerDayCents: 100, fineGraceDays: 2, maxFineCents: 500 }).where(eq(libraries.id, lib.id));
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const twoLate = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -2);
     const monthLate = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -30);
 
@@ -220,8 +220,8 @@ describe("returning and fines", () => {
   });
 
   it("checks in by barcode and records the copy's condition", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
     const book = await makeBook(db, lib.id);
     const { barcode } = await borrow(book.id, member.id);
 
@@ -234,7 +234,7 @@ describe("returning and fines", () => {
   });
 
   it("refuses to return the same loan twice", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id);
     await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
@@ -242,8 +242,8 @@ describe("returning and fines", () => {
   });
 
   it("lets members return only their own books, and staff return anyone's", async () => {
-    const [owner, other] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const [owner, other] = [await makeUser(db), await makeUser(db)];
+    const librarian = await makeUser(db, "librarian");
     const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, owner.id);
 
     await expect(returnLoan({ loanId: loan.id, actorId: other.id, isStaff: false })).rejects.toThrow(/your own books/);
@@ -251,8 +251,8 @@ describe("returning and fines", () => {
   });
 
   it("settles a fine only once", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
     const { fine } = await addFine({ userId: member.id, amountCents: 300, reason: "damaged", actorId: librarian.id });
 
     await resolveFine({ fineId: fine!.id, outcome: "waived", actorId: librarian.id });
@@ -264,7 +264,7 @@ describe("returning and fines", () => {
 
 describe("copies", () => {
   it("gives new copies the next barcodes in the library's sequence", async () => {
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const librarian = await makeUser(db, "librarian");
     const book = await makeBook(db, lib.id, 0);
 
     const first = await addCopies({ bookId: book.id, count: 2, actorId: librarian.id });
@@ -276,7 +276,7 @@ describe("copies", () => {
   });
 
   it("new copies go straight to the waitlist", async () => {
-    const [reader, waiter] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     await makeLoan(db, lib.id, book.id, reader.id);
     const hold = await makeHold(db, lib.id, book.id, waiter.id, 5);
@@ -287,8 +287,8 @@ describe("copies", () => {
   });
 
   it("can't withdraw a copy that is on loan", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
     const book = await makeBook(db, lib.id);
     const { loan } = await borrow(book.id, member.id);
 
@@ -296,8 +296,8 @@ describe("copies", () => {
   });
 
   it("marking a loan lost closes it, retires the copy and charges the lost-item fee", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
     const book = await makeBook(db, lib.id, 2);
     const { loan } = await borrow(book.id, member.id);
 
@@ -314,7 +314,7 @@ describe("copies", () => {
 
 describe("renewing", () => {
   it("extends the due date by the loan period, at most maxRenewals times", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, 5);
 
     const first = await renewLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
@@ -325,7 +325,7 @@ describe("renewing", () => {
   });
 
   it("counts an overdue renewal from today, not from the old due date", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -4);
 
     const before = Date.now();
@@ -335,7 +335,7 @@ describe("renewing", () => {
   });
 
   it("is blocked while someone is waiting for the book", async () => {
-    const [reader, waiter] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     const loan = await makeLoan(db, lib.id, book.id, reader.id);
     await placeHold({ bookId: book.id, userId: waiter.id });
@@ -346,7 +346,7 @@ describe("renewing", () => {
 
 describe("waitlist", () => {
   it("places holds without a library id and keeps queue order", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     await makeLoan(db, lib.id, book.id, reader.id);
 
@@ -355,7 +355,7 @@ describe("waitlist", () => {
   });
 
   it("queues members in order and reports their position", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     await makeLoan(db, lib.id, book.id, reader.id);
 
@@ -366,7 +366,7 @@ describe("waitlist", () => {
   });
 
   it("reserves a returned copy for the first in line, for the library's pickup window, and tells them", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     const loan = await makeLoan(db, lib.id, book.id, reader.id);
     const h1 = await makeHold(db, lib.id, book.id, first.id, 10);
@@ -384,7 +384,7 @@ describe("waitlist", () => {
   });
 
   it("keeps a reserved copy for its holder only", async () => {
-    const [reader, holder, stranger] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, holder, stranger] = [await makeUser(db), await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     const loan = await makeLoan(db, lib.id, book.id, reader.id);
     const hold = await makeHold(db, lib.id, book.id, holder.id, 10);
@@ -396,7 +396,7 @@ describe("waitlist", () => {
   });
 
   it("expires reservations that were not picked up and moves to the next person", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     const loan = await makeLoan(db, lib.id, book.id, reader.id);
     const h1 = await makeHold(db, lib.id, book.id, first.id, 10);
@@ -411,7 +411,7 @@ describe("waitlist", () => {
   });
 
   it("passes a reservation on when its holder cancels", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
     const book = await makeBook(db, lib.id, 1);
     const loan = await makeLoan(db, lib.id, book.id, reader.id);
     const h1 = await makeHold(db, lib.id, book.id, first.id, 10);
@@ -428,7 +428,7 @@ describe("waitlist", () => {
 describe("public catalogue", () => {
   it("shows a book's availability and reviews without any member data", async () => {
     const { getPublicBook } = await import("@/lib/public-catalog");
-    const member = await makeUser(db, lib.id, "member", "Secret Reader");
+    const member = await makeUser(db, "member", "Secret Reader");
     const book = await makeBook(db, lib.id, 1, "Public Book");
     const loan = await makeLoan(db, lib.id, book.id, member.id, 5);
     await db.insert(reviews).values({ bookId: book.id, userId: member.id, rating: 4, body: "Lovely." });
@@ -454,7 +454,7 @@ describe("public catalogue", () => {
 
 describe("reminders", () => {
   it("creates due-soon and overdue reminders once, however often the job runs", async () => {
-    const member = await makeUser(db, lib.id);
+    const member = await makeUser(db);
     const dueSoon = await makeLoan(db, lib.id, (await makeBook(db, lib.id, 1, "Due Soon")).id, member.id, 1);
     await makeLoan(db, lib.id, (await makeBook(db, lib.id, 1, "Way Late")).id, member.id, -9);
     await makeLoan(db, lib.id, (await makeBook(db, lib.id, 1, "Far Off")).id, member.id, 10);
@@ -496,8 +496,7 @@ describe("demo seed", () => {
     const { DEMO_LOGINS } = await import("@/demo/users");
     await seedDemo(db);
     const demoIds = await rows(sql`select id from users where is_demo order by email`);
-    const lib = (await db.query.libraries.findFirst())!;
-    await makeUser(db, lib.id, "admin"); // e.g. someone an admin added during the day
+    await makeUser(db, "admin"); // e.g. someone an admin added during the day
 
     await seedDemo(db);
     expect(await rows(sql`select id from users where not is_demo`)).toHaveLength(0);

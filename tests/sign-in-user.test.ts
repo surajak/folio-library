@@ -23,8 +23,8 @@ describe("resolveSignInUser", () => {
   }, TIMEOUT);
   it("does not resolve a user whose invitation has expired", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     const [invitee] = await db.insert(users).values({ email: "expired-invite@example.com" }).returning();
     const invite = await createInvitation(db, {
       email: invitee.email,

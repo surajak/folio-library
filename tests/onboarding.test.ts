@@ -29,8 +29,8 @@ describe("sign-in onboarding", () => {
   }, TIMEOUT);
   it("does not treat an app user as invalid when they are not a demo user", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const user = await makeUser(db, lib.id, "member", "Real Reader");
+    await makeLibrary(db);
+    const user = await makeUser(db, "member", "Real Reader");
     expect(user.isDemo).toBe(false);
     expect((await db.select().from(users).where(eq(users.id, user.id)))[0]?.role).toBe("member");
   }, TIMEOUT);
@@ -48,8 +48,8 @@ describe("sign-in onboarding", () => {
   }, TIMEOUT);
   it("claims an active invitation for its existing user row", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
-    const admin = await makeUser(db, lib.id, "admin");
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
     const [invitee] = await db.insert(users).values({ email: "invitee@example.com" }).returning();
     const invite = await createInvitation(db, {
       email: invitee.email,

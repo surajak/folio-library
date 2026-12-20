@@ -32,9 +32,9 @@ describe("production bootstrap", () => {
   }, TIMEOUT);
   it("recovery refuses a mismatched email or an existing admin", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
+    await makeLibrary(db);
     await expect(recoverFirstAdmin(db, "wrong@example.com", "admin@example.com")).rejects.toThrow();
-    await makeUser(db, lib.id, "admin");
+    await makeUser(db, "admin");
     await expect(recoverFirstAdmin(db, "admin@example.com", "admin@example.com")).rejects.toThrow();
   }, TIMEOUT);
 });

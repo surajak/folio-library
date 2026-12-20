@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
+import { seedLegacyTenantData } from "./helpers/single-library";
 
 // Runs the real SQL migration files in order over data in the original (single-library)
 // shape, to prove the multi-library migration is safe on a database that already has data.
@@ -14,6 +15,34 @@ const run = async (db: PGlite, file: string) => {
 };
 
 describe("migrations", () => {
+  it("0006 drops memberships without losing roles", async () => {
+    const db = new PGlite();
+    await run(db, files[0]);
+    for (const file of files.slice(1, -1)) await run(db, file);
+    await seedLegacyTenantData(db);
+    await run(db, files.at(-1)!);
+
+    const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
+    expect(await one<{ email: string; role: string | null }>(
+      `select email, role from users order by email`,
+    )).toEqual([
+      { email: "admin@test.local", role: "admin" },
+      { email: "reader@test.local", role: "librarian" },
+      { email: "unlinked@test.local", role: null },
+    ]);
+
+    expect(await one<{ table_name: string }>(
+      `select table_name from information_schema.tables where table_schema = 'public' and table_name = 'memberships'`,
+    )).toEqual([]);
+
+    expect(await one<{ n: number }>(`select count(*)::int as n from loans`)).toEqual([{ n: 1 }]);
+    expect(await one<{ n: number }>(`select count(*)::int as n from fines`)).toEqual([{ n: 1 }]);
+    expect(await one<{ n: number }>(`select count(*)::int as n from holds`)).toEqual([{ n: 1 }]);
+    expect(await one<{ n: number }>(`select count(*)::int as n from activity`)).toEqual([{ n: 1 }]);
+
+    await db.close();
+  });
+
   it("upgrades an existing single-library database without losing data", async () => {
     const db = new PGlite();
     await run(db, files[0]);
