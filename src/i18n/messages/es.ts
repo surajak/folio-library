@@ -648,7 +648,7 @@ export const es: Messages = {
   },
   errors: {
     libraryNotFound: "No se encontró la biblioteca.",
-    inviteExists: "Ya existe una invitación activa o una membresía para este correo electrónico.",
+    inviteExists: "Ya existe una invitación activa o una cuenta con un rol asignado para este correo electrónico.",
     inviteNotFound: "Invitación no encontrada.",
     bookGone: "Ese libro ya no existe.",
     notMember: "Esa persona no es socia de esta biblioteca.",

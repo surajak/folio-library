@@ -11,9 +11,8 @@ import { invitationInput } from "@/lib/validation";
 import { run } from "./result";
 
 /**
- * Invites someone to the current library. If they don't have an account yet, a non-demo user
- * record is created for their email so the audit trail has a subject; no membership is granted
- * until the invitation is claimed at sign-in.
+ * Invites someone to the library. If they don't have an account yet, a non-demo user record
+ * is created for their email so the audit trail has a subject; no role is granted until claim.
  */
 export async function createInvitationAction(input: z.input<typeof invitationInput>) {
   return run(async () => {

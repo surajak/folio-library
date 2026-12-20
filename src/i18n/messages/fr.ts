@@ -648,7 +648,7 @@ export const fr: Messages = {
   },
   errors: {
     libraryNotFound: "Bibliothèque introuvable.",
-    inviteExists: "Une invitation active ou une adhésion existe déjà pour cet e-mail.",
+    inviteExists: "Une invitation active ou un compte avec un rôle existe déjà pour cet e-mail.",
     inviteNotFound: "Invitation introuvable.",
     bookGone: "Ce livre n'existe plus.",
     notMember: "Cette personne n'est pas membre de cette bibliothèque.",

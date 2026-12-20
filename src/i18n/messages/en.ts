@@ -629,7 +629,7 @@ export const en = {
   },
   errors: {
     libraryNotFound: "Library not found.",
-    inviteExists: "An active invitation or membership already exists for this email.",
+    inviteExists: "An active invitation or a user with an assigned role already exists for this email.",
     inviteNotFound: "Invitation not found.",
     bookGone: "That book no longer exists.",
     notMember: "That person isn't a member of this library.",

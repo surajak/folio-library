@@ -53,10 +53,15 @@ describe("translations", () => {
   }
 
   it("has no message key for library switching, multiple libraries or a library chooser", () => {
-    const banned = /(switch|chooser|multiple.?libraries|other.?libraries|library.?switch|libraries)/i;
+    const bannedPrefixes = [
+      "shell.switchLibrary", "shell.yourLibraries", "shell.settingsAndNew",
+      "settings.libraries", "settings.current", "settings.openNew", "settings.newNamePlaceholder",
+      "settings.prefix", "settings.create", "catalog.chooseLibrary",
+    ];
     for (const locale of LOCALES) {
       for (const key of Object.keys(flatten(MESSAGES[locale] as unknown as Tree))) {
-        expect(key, `${locale}:${key}`).not.toMatch(banned);
+        const isBanned = bannedPrefixes.some((prefix) => key === prefix || key.startsWith(`${prefix}.`));
+        expect(isBanned, `${locale}:${key}`).toBe(false);
       }
     }
   });

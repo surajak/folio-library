@@ -97,7 +97,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // Sessions from any other provider (e.g. the old GitHub sign-in, or the wrong mode's provider)
       // are no longer valid. Users without a database identity get a session but no access;
-      // getCurrentUser() still requires a real users row and library membership.
+      // getCurrentUser() still requires a real users row and a non-null users.role.
       return token.provider === ACTIVE_PROVIDER ? token : null;
     },
     session({ session, token }) {

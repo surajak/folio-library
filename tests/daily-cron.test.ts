@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { holds, notifications } from "@/lib/db/schema";
+import { resetDemoData } from "@/demo/reset";
+import { seedDemo } from "@/demo/seed";
+import { DAY, createTestDb, makeBook, makeLibrary, makeLoan, makeUser } from "./helpers/db";
+
+vi.mock("@/lib/db/client", () => ({ getDb: vi.fn() }));
+vi.mock("@/demo/reset", () => ({ resetDemoData: vi.fn() }));
+vi.mock("@/demo/seed", () => ({ seedDemo: vi.fn() }));
+
+describe("daily cron route", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.stubEnv("CRON_SECRET", "cron-secret");
+    vi.stubEnv("DEMO_RESET", "true");
+  });
+
+  it("skips demo reset but expires holds and creates reminders in production mode", async () => {
+    vi.stubEnv("FOLIO_MODE", "production");
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const [expiredHolder, waitingHolder, borrower] = [
+      await makeUser(db),
+      await makeUser(db),
+      await makeUser(db),
+    ];
+    const holdBook = await makeBook(db, 1, "Hold book");
+    const [expiredHold] = await db
+      .insert(holds)
+      .values({
+        bookId: holdBook.id,
+        userId: expiredHolder.id,
+        status: "ready",
+        readyAt: new Date(Date.now() - DAY),
+        expiresAt: new Date(Date.now() - 1),
+      })
+      .returning();
+    const [waitingHold] = await db
+      .insert(holds)
+      .values({ bookId: holdBook.id, userId: waitingHolder.id })
+      .returning();
+    const overdueBook = await makeBook(db, 1, "Overdue book");
+    await makeLoan(db, overdueBook.id, borrower.id, -8);
+    vi.mocked(getDb).mockResolvedValue(db as never);
+
+    const { GET } = await import("@/app/api/cron/daily/route");
+    const response = await GET(
+      new Request("http://localhost/api/cron/daily", {
+        headers: { authorization: "Bearer cron-secret" },
+      }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, expiredHoldsProcessed: 1, reminders: { created: 1 } });
+    expect(body).not.toHaveProperty("demoReset");
+    expect(resetDemoData).not.toHaveBeenCalled();
+    expect(seedDemo).not.toHaveBeenCalled();
+    expect((await db.query.holds.findFirst({ where: eq(holds.id, expiredHold.id) }))?.status).toBe("expired");
+    expect((await db.query.holds.findFirst({ where: eq(holds.id, waitingHold.id) }))?.status).toBe("ready");
+    expect(await db.query.notifications.findMany({ where: eq(notifications.kind, "overdue") })).toHaveLength(1);
+  });
+
+  it("runs demo reset only when mode is demo", async () => {
+    vi.stubEnv("FOLIO_MODE", "demo");
+    const db = await createTestDb();
+    await makeLibrary(db);
+    vi.mocked(getDb).mockResolvedValue(db as never);
+
+    const { GET } = await import("@/app/api/cron/daily/route");
+    const response = await GET(
+      new Request("http://localhost/api/cron/daily", {
+        headers: { authorization: "Bearer cron-secret" },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, demoReset: true });
+    expect(resetDemoData).toHaveBeenCalledOnce();
+    expect(seedDemo).toHaveBeenCalledOnce();
+  });
+});

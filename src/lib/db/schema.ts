@@ -37,8 +37,7 @@ const timestamps = {
 };
 
 /**
- * A library (tenant). Every catalogue, loan, hold, fine and log entry belongs to one,
- * and each library sets its own circulation rules.
+ * The single retained settings row stores library identity and circulation rules.
  */
 export const libraries = pgTable("libraries", {
   id: uuid("id").primaryKey().defaultRandom(),

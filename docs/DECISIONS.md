@@ -20,9 +20,9 @@ Short notes on the choices behind Folio, what they cost, and what I'd do next. T
 
 **Correctness under concurrency.** Borrowing, returning and holds run in a transaction that locks the book row (`SELECT … FOR UPDATE`), so two people can't take the last copy at once. The holds queue is re-evaluated inside the same transaction whenever a copy frees up.
 
-**Tenant isolation is enforced on the server, twice.** The current library comes from the session (a cookie, validated against the user's memberships on every request), and every domain function takes a `libraryId` and checks that the book, loan, hold or fine belongs to it. A book from another library is simply "not found". Tests cover this.
+**Access is role-gated on the server.** The `libraries` table retains one settings row; it is not a tenant boundary. Each real user's global nullable `users.role` controls access, and null means no access. `getCurrentUser()` requires a real user row with a non-null role. Domain actions and APIs check that role before allowing an operation.
 
-**Permissions are data.** `PERMISSIONS` maps actions to roles, and every action, API route and page checks `can(role, permission)` against the role in the current library. Hiding a button is never the only line of defence.
+**Permissions are data.** `PERMISSIONS` maps actions to roles, and every action, API route and page checks `can(role, permission)` against global `users.role`. Hiding a button is never the only line of defence.
 
 **Postgres everywhere, with zero setup locally.** Production uses Neon. Locally, and in tests, the same schema and SQL run on PGlite (Postgres compiled to WebAssembly), so `npm install && npm run dev` works with no database to install, and tests exercise real SQL, transactions and locks instead of mocks.
 
@@ -44,7 +44,7 @@ Short notes on the choices behind Folio, what they cost, and what I'd do next. T
 
 ## Quality
 
-- 60 Vitest tests over the domain rules, tenancy, fines, the public catalogue, translations, reminders, reports, seed and migrations, running against a real in-memory Postgres in about 3 seconds.
+- Vitest covers domain rules, role-gated access, invitations and bootstrap, fines, the public catalogue, translations, reminders and cron, reports, demo seed, and migrations against a real in-memory Postgres.
 - GitHub Actions runs lint, typecheck, a production build, and the tests twice: on the embedded database and on a real Postgres server through the production driver. The second run exists because a raw SQL fragment with a JavaScript `Date` worked on the embedded database but not on Neon; this catches that class of bug before it ships.
 - The deploy guard fails a Vercel build without `DATABASE_URL`, instead of shipping a site that crashes on first load.
 
@@ -54,6 +54,5 @@ Short notes on the choices behind Folio, what they cost, and what I'd do next. T
 - **Branch-level inventory** inside a library (copies at different branches, transfers, holds picked up at a chosen branch).
 - **Opening hours and closed days** so due dates and fines skip days the library is closed.
 - **Invitations** with a signed link, instead of pre-adding people by email.
-- **Row-level security** in Postgres as a second, database-level tenant boundary.
 - **End-to-end tests** (Playwright) for the main journeys, alongside the domain tests.
 - **Accessibility audit** with a screen reader, beyond the Radix defaults.
