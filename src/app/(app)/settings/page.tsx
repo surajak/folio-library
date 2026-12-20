@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/books/bits";
 import { emailConfigured } from "@/lib/email";
 import { getI18n } from "@/i18n/server";
 import { requirePermissionPage } from "@/lib/session";
+import { isDemoMode } from "@/lib/mode";
 import { SettingsForm } from "./settings-forms";
 
 export async function generateMetadata() {
@@ -25,6 +26,7 @@ export default async function SettingsPage() {
 
       <SettingsForm
         key={l.id}
+        isDemoMode={isDemoMode}
         initial={{
           name: l.name,
           tagline: l.tagline ?? "",

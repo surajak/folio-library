@@ -11,6 +11,8 @@ import { fines, memberships, users } from "@/lib/db/schema";
 import { can, PERMISSIONS } from "@/lib/permissions";
 import { requirePermissionPage } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { isDemoMode } from "@/lib/mode";
+import { AddPersonDialog } from "@/demo/person-dialog";
 import { ChargeFineDialog, FineButtons } from "./member-tools";
 import { RoleSelect } from "./role-select";
 import { getI18n } from "@/i18n/server";
@@ -70,6 +72,7 @@ export default async function MembersPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {canFine && <ChargeFineDialog currency={lib.currency} members={rows.map((r) => ({ id: r.id, name: r.name ?? r.email }))} />}
+            {isDemoMode && isAdmin && <AddPersonDialog libraryName={lib.name} />}
           </div>
         }
       />

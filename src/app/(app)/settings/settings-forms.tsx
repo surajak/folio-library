@@ -2,14 +2,26 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Save } from "lucide-react";
+import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { updateLibrarySettings } from "@/lib/actions/library";
+import { resetDemoAction } from "@/demo/actions";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
 
@@ -38,7 +50,7 @@ function Field({ label, hint, className, children }: { label: string; hint?: str
   );
 }
 
-export function SettingsForm({ initial }: { initial: SettingsValues }) {
+export function SettingsForm({ initial, isDemoMode }: { initial: SettingsValues; isDemoMode: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const [v, setV] = useState(initial);
@@ -132,7 +144,58 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
           {pending ? <Loader2 className="animate-spin" /> : <Save />} {t("settings.save")}
         </Button>
       </div>
+      {isDemoMode && <ResetDemoButton />}
     </form>
+  );
+}
+
+function ResetDemoButton() {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const { t } = useI18n();
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("settings.demoData")}</CardTitle>
+        <CardDescription>{t("settings.demoDataBody")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button type="button" variant="outline" disabled={pending}>
+              {pending ? <Loader2 className="animate-spin" /> : <RotateCcw />} {t("settings.resetNow")}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("settings.resetTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("settings.resetBody")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(event) => {
+                  event.preventDefault();
+                  start(async () => {
+                    const result = await resetDemoAction();
+                    if (result.ok) {
+                      toast.success(result.message);
+                      router.push("/dashboard");
+                      router.refresh();
+                    } else {
+                      toast.error(result.error);
+                    }
+                  });
+                }}
+              >
+                {t("settings.reset")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </CardContent>
+    </Card>
   );
 }
 
