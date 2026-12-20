@@ -43,6 +43,13 @@
       "when": 1797752756742,
       "tag": "0005_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797752756743,
+      "tag": "0006_single_library",
+      "breakpoints": true
     }
   ]
 }
