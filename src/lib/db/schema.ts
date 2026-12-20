@@ -14,6 +14,7 @@ import {
 import type { StoredText } from "../../i18n/stored";
 
 export const roleEnum = pgEnum("role", ["admin", "librarian", "member"]);
+export const invitationStatus = pgEnum("invitation_status", ["active", "claimed", "revoked"]);
 export const holdStatusEnum = pgEnum("hold_status", [
   "waiting", // in the queue
   "ready", // a copy is reserved for this member
@@ -86,6 +87,34 @@ export const memberships = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex("memberships_library_user_idx").on(t.libraryId, t.userId), index("memberships_user_idx").on(t.userId)],
+);
+
+/** A single-use, expiring grant of a library role to an email address. */
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    libraryId: uuid("library_id")
+      .notNull()
+      .references(() => libraries.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: roleEnum("role").notNull().default("member"),
+    status: invitationStatus("status").notNull().default("active"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    claimedBy: uuid("claimed_by").references(() => users.id, { onDelete: "set null" }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    ...timestamps,
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("invitations_active_library_email_idx")
+      .on(t.libraryId, t.email)
+      .where(sql`${t.status} = 'active'`),
+    index("invitations_email_idx").on(t.email),
+  ],
 );
 
 export const books = pgTable(
@@ -336,6 +365,8 @@ export const activityRelations = relations(activity, ({ one }) => ({
 export type Library = typeof libraries.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Role = (typeof roleEnum.enumValues)[number];
+export type Invitation = typeof invitations.$inferSelect;
+export type InvitationStatus = (typeof invitationStatus.enumValues)[number];
 export type Book = typeof books.$inferSelect;
 export type NewBook = typeof books.$inferInsert;
 export type Copy = typeof copies.$inferSelect;

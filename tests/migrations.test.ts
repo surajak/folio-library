@@ -68,4 +68,19 @@ describe("migrations", () => {
     expect((await db.query(`select * from libraries`)).rows).toHaveLength(0);
     await db.close();
   });
+
+  it("adds invitations without changing existing rows", async () => {
+    const db = new PGlite();
+    for (const file of files) await run(db, file);
+    const before = (await db.query<{ n: number }>(`select count(*)::int as n from libraries`)).rows;
+    const cols = (await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns where table_name = 'invitations' order by column_name`)).rows;
+    expect(cols.map((c) => c.column_name)).toEqual(expect.arrayContaining([
+      "id", "library_id", "email", "role", "status", "expires_at",
+      "created_by", "claimed_by", "claimed_at", "created_at", "updated_at",
+    ]));
+    expect((await db.query(`select status from invitations`)).rows).toEqual([]);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from libraries`)).rows).toEqual(before);
+    await db.close();
+  });
 });
