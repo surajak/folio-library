@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNull, min, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { books, libraries, loans, reviews } from "@/lib/db/schema";
 import { bookListColumns, getSimilarBooks, withAvailability } from "@/lib/library";
@@ -39,7 +39,7 @@ export async function getPublicBook(id: string) {
   const book = withAvailability(row);
 
   const [[library], [{ nextDue }], recentReviews, similar] = await Promise.all([
-    db.select(libraryColumns).from(libraries).limit(1),
+    db.select(libraryColumns).from(libraries).orderBy(asc(libraries.createdAt), asc(libraries.id)).limit(1),
     db
       .select({ nextDue: min(loans.dueAt) })
       .from(loans)

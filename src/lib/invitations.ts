@@ -28,7 +28,7 @@ function auditParams(member: string | null, email: string, role: Role, library: 
 
 /** PGlite and postgres.js return raw rows in different shapes; Drizzle's own locking code does this too. */
 async function lockLibrary(tx: Tx) {
-  const res = await tx.execute(sql`select id, name from libraries limit 1 for update`);
+  const res = await tx.execute(sql`select id, name from libraries order by created_at asc, id asc limit 1 for update`);
   const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { id: string; name: string }[];
   return rows[0] ?? null;
 }
@@ -82,7 +82,7 @@ export async function createInvitation(
     const [lib] = await tx
       .select({ name: libraries.name })
       .from(libraries)
-      .orderBy(asc(libraries.createdAt))
+      .orderBy(asc(libraries.createdAt), asc(libraries.id))
       .limit(1);
     // The caller creates the invitee's user row first, so audit can name a subject; the email is in the message either way.
     await tx.insert(activity).values({
@@ -106,7 +106,7 @@ export async function revokeInvitation(db: DB, invitationId: string): Promise<vo
 
     const invite = revoked[0];
     const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, invite.createdBy)).limit(1);
-    const [lib] = await tx.select({ name: libraries.name }).from(libraries).limit(1);
+    const lib = await getLibrarySettings(tx);
     await tx.insert(activity).values({
       actorId: invite.createdBy,
       action: "user.inviteRevoke",
@@ -150,7 +150,7 @@ export async function claimInvitations(db: DB, email: string): Promise<Role | nu
       .limit(1);
     if (!invite) return null;
 
-    const lib = await tx.query.libraries.findFirst();
+    const lib = await getLibrarySettings(tx);
     if (!lib) return null;
 
     const [consumed] = await tx

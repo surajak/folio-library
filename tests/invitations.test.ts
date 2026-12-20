@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { createTestDb, makeLibrary, makeUser } from "./helpers/db";
-import { activity, invitations, users } from "@/lib/db/schema";
+import { activity, invitations, libraries, users } from "@/lib/db/schema";
+import { getLibrarySettings } from "@/lib/settings";
 import { claimInvitations, createInvitation, grantFirstAdmin, listInvitations, normalizeEmail, revokeInvitation } from "@/lib/invitations";
 
 // Each test boots and migrates its own in-memory Postgres; allow for load in the full suite.
@@ -39,6 +40,17 @@ function interleaveRoleAssignment(query: object, tx: Tx, state: { isUserSelect: 
 }
 
 describe("invitations", () => {
+  it("selects the lower id when settings rows share the earliest timestamp", async () => {
+    const db = await createTestDb();
+    const createdAt = new Date("2026-12-20T00:00:00.000Z");
+    const higherId = "00000000-0000-0000-0000-000000000002";
+    const lowerId = "00000000-0000-0000-0000-000000000001";
+    await db.insert(libraries).values({ id: higherId, name: "Inserted first", slug: "inserted-first", code: "HIGH", createdAt });
+    await db.insert(libraries).values({ id: lowerId, name: "Canonical", slug: "canonical", code: "LOW", createdAt });
+
+    expect((await getLibrarySettings(db))?.id).toBe(lowerId);
+  }, TIMEOUT);
+
   it("normalizes email and sets a seven-day expiry", async () => {
     const db = await createTestDb();
     const library = await makeLibrary(db);
