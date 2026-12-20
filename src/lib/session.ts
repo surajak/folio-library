@@ -40,10 +40,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   if (!uid) return null;
   const db = await getDb();
   const account = await db.query.users.findFirst({ where: eq(users.id, uid) });
-  if (!account) return null;
+  if (!account || !account.role) return null;
 
-  // The membership check below is the access gate: demo accounts and invited
-  // Google users alike get in only with a membership in some library.
+  // Keep memberships for the library switcher and library population until Task 3.
   const rows = await loadMemberships(uid);
   if (!rows.length) return null;
   const wanted = (await cookies()).get(LIBRARY_COOKIE)?.value;
@@ -54,7 +53,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     name: account.name ?? account.email ?? "Reader",
     email: account.email,
     image: account.image ?? null,
-    role: current.role,
+    role: account.role,
     library: current.library,
     libraries: rows.map((r) => ({ id: r.library.id, name: r.library.name, tagline: r.library.tagline, role: r.role })),
   };

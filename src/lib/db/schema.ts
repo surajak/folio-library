@@ -67,6 +67,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name"),
   image: text("image"),
+  /** Nullable global role. Null means no app access. */
   role: roleEnum("role"),
   isDemo: boolean("is_demo").notNull().default(false),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
