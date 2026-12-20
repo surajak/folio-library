@@ -15,7 +15,7 @@ export async function generateMetadata() {
 export default async function InvitationsPage() {
   const me = await requirePermissionPage("users:manage");
   const db = await getDb();
-  const invites = await listInvitations(db, me.library.id);
+  const invites = await listInvitations(db);
   const { t, date } = await getI18n();
 
   return (

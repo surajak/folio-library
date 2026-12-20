@@ -48,10 +48,20 @@ export function normalizeEmail(email: string): string {
 
 export async function createInvitation(
   db: DB,
-  input: { libraryId: string; email: string; role: Role; createdBy: string; subjectUserId?: string },
+  input: { email: string; role: Role; createdBy: string; subjectUserId?: string },
 ): Promise<Invitation> {
   const email = normalizeEmail(input.email);
   return db.transaction(async (tx) => {
+    const library = await getLibrarySettings(tx);
+    if (!library) throw new Error("No library settings exist");
+
+    const [active] = await tx
+      .select({ id: invitations.id })
+      .from(invitations)
+      .where(and(eq(invitations.email, email), eq(invitations.status, "active")))
+      .limit(1);
+    if (active) throw inviteError("errors.inviteExists");
+
     const [alreadyMember] = await tx
       .select({ id: users.id })
       .from(users)
@@ -59,18 +69,11 @@ export async function createInvitation(
       .limit(1);
     if (alreadyMember) throw inviteError("errors.inviteExists");
 
-    const [active] = await tx
-      .select({ id: invitations.id })
-      .from(invitations)
-      .where(and(eq(invitations.libraryId, input.libraryId), eq(invitations.email, email), eq(invitations.status, "active")))
-      .limit(1);
-    if (active) throw inviteError("errors.inviteExists");
-
     const now = new Date();
     const [invite] = await tx
       .insert(invitations)
       .values({
-        libraryId: input.libraryId,
+        libraryId: library.id,
         email,
         role: input.role,
         createdBy: input.createdBy,
@@ -80,10 +83,10 @@ export async function createInvitation(
       .returning();
 
     const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.createdBy)).limit(1);
-    const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, input.libraryId)).limit(1);
+    const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, library.id)).limit(1);
     // The caller creates the invitee's user row first, so audit can name a subject; the email is in the message either way.
     await tx.insert(activity).values({
-      libraryId: input.libraryId,
+      libraryId: library.id,
       actorId: input.createdBy,
       subjectUserId: input.subjectUserId,
       action: "user.invite",
@@ -93,20 +96,20 @@ export async function createInvitation(
   });
 }
 
-export async function revokeInvitation(db: DB, invitationId: string, libraryId: string): Promise<void> {
+export async function revokeInvitation(db: DB, invitationId: string): Promise<void> {
   await db.transaction(async (tx) => {
     const revoked = await tx
       .update(invitations)
       .set({ status: "revoked", updatedAt: new Date() })
-      .where(and(eq(invitations.id, invitationId), eq(invitations.libraryId, libraryId), eq(invitations.status, "active")))
+      .where(and(eq(invitations.id, invitationId), eq(invitations.status, "active")))
       .returning();
     if (!revoked.length) throw inviteError("errors.inviteNotFound");
 
     const invite = revoked[0];
     const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, invite.createdBy)).limit(1);
-    const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, libraryId)).limit(1);
+    const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, invite.libraryId)).limit(1);
     await tx.insert(activity).values({
-      libraryId,
+      libraryId: invite.libraryId,
       actorId: invite.createdBy,
       action: "user.inviteRevoke",
       ...audit("activity.userInviteRevoke", auditParams(creator?.name ?? creator?.email ?? invite.email, invite.email, invite.role, lib?.name ?? null)),
@@ -114,7 +117,7 @@ export async function revokeInvitation(db: DB, invitationId: string, libraryId: 
   });
 }
 
-export async function listInvitations(db: DB, libraryId: string): Promise<InvitationView[]> {
+export async function listInvitations(db: DB): Promise<InvitationView[]> {
   const rows = await db
     .select({
       id: invitations.id,
@@ -125,7 +128,6 @@ export async function listInvitations(db: DB, libraryId: string): Promise<Invita
       createdAt: invitations.createdAt,
     })
     .from(invitations)
-    .where(eq(invitations.libraryId, libraryId))
     .orderBy(asc(invitations.createdAt));
   const now = Date.now();
   return rows.map((row) => ({
@@ -135,59 +137,51 @@ export async function listInvitations(db: DB, libraryId: string): Promise<Invita
   }));
 }
 
-export async function claimInvitations(db: DB, email: string): Promise<Array<{ libraryId: string; role: Role }>> {
+export async function claimInvitations(db: DB, email: string): Promise<Role | null> {
   const normalized = normalizeEmail(email);
   return db.transaction(async (tx) => {
     const [user] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.email, normalized)).limit(1);
-    if (!user) return [];
+    if (!user) return null;
 
-    const rows = await tx
+    const now = new Date();
+    const [invite] = await tx
       .select()
       .from(invitations)
-      .where(and(eq(invitations.email, normalized), eq(invitations.status, "active")))
-      .orderBy(asc(invitations.libraryId));
+      .where(and(eq(invitations.email, normalized), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
+      .orderBy(asc(invitations.createdAt))
+      .limit(1);
+    if (!invite) return null;
 
-    const claimed: Array<{ libraryId: string; role: Role }> = [];
-    for (const invite of rows) {
-      // Lock libraries in id order, so concurrent multi-library claims cannot deadlock.
-      const lib = await lockLibrary(tx, invite.libraryId);
-      if (!lib) continue;
+    const lib = await lockLibrary(tx, invite.libraryId);
+    if (!lib) return null;
 
-      const now = new Date();
-      const [live] = await tx
-        .select({ id: invitations.id })
-        .from(invitations)
-        .where(and(eq(invitations.id, invite.id), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
-        .limit(1);
-      if (!live) continue;
+    const [consumed] = await tx
+      .update(invitations)
+      .set({ status: "claimed", claimedBy: user.id, claimedAt: now, updatedAt: now })
+      .where(and(eq(invitations.id, invite.id), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
+      .returning({ role: invitations.role });
+    if (!consumed) return null;
 
-      const [consumed] = await tx
-        .update(invitations)
-        .set({ status: "claimed", claimedBy: user.id, claimedAt: now, updatedAt: now })
-        .where(and(eq(invitations.id, invite.id), eq(invitations.status, "active")))
-        .returning({ role: invitations.role });
-      if (!consumed) continue;
-
-      const role = user.role ?? consumed.role;
-      if (user.role === null) await tx.update(users).set({ role }).where(eq(users.id, user.id));
-      await tx.insert(activity).values({
-        libraryId: invite.libraryId,
-        actorId: user.id,
-        subjectUserId: user.id,
-        action: "user.inviteClaim",
-        ...audit("activity.userInviteClaim", auditParams(user.name ?? normalized, normalized, role, lib.name)),
-      });
-      claimed.push({ libraryId: invite.libraryId, role });
-    }
-    return claimed;
+    const role = user.role ?? consumed.role;
+    if (user.role === null) await tx.update(users).set({ role }).where(eq(users.id, user.id));
+    await tx.insert(activity).values({
+      libraryId: invite.libraryId,
+      actorId: user.id,
+      subjectUserId: user.id,
+      action: "user.inviteClaim",
+      ...audit("activity.userInviteClaim", auditParams(user.name ?? normalized, normalized, role, lib.name)),
+    });
+    return role;
   });
 }
 
-export async function grantFirstAdmin(db: DB, libraryId: string, userId: string, email: string): Promise<boolean> {
+export async function grantFirstAdmin(db: DB, userId: string, email: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    // Same pattern as circulation in src/lib/library.ts: lock before checking, then insert.
-    const lib = await lockLibrary(tx, libraryId);
+    const lib = await getLibrarySettings(tx);
     if (!lib) return false;
+
+    const locked = await lockLibrary(tx, lib.id);
+    if (!locked) return false;
 
     const [{ count }] = await tx
       .select({ count: sql<number>`count(*)::int` })
@@ -195,20 +189,21 @@ export async function grantFirstAdmin(db: DB, libraryId: string, userId: string,
       .where(eq(users.role, "admin"));
     if (count > 0) return false;
 
+    const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user || user.role !== null) return false;
+
     const normalized = normalizeEmail(email);
-    // A recovery/bootstrap address may already have a lower role: promote it in place.
     await tx.update(users).set({ role: "admin" }).where(eq(users.id, userId));
-    // Bootstrap wins over invitations: burn this email's active invites, grant no invite roles.
     await tx
       .update(invitations)
       .set({ status: "revoked", updatedAt: new Date() })
       .where(and(eq(invitations.email, normalized), eq(invitations.status, "active")));
     await tx.insert(activity).values({
-      libraryId,
+      libraryId: lib.id,
       actorId: userId,
       subjectUserId: userId,
       action: "user.join",
-      ...audit("activity.userJoin", auditParams(normalized, normalized, "admin", lib.name)),
+      ...audit("activity.userJoin", auditParams(normalized, normalized, "admin", locked.name)),
     });
     return true;
   });
@@ -230,7 +225,7 @@ export async function completeSignIn(
         .select({ count: sql<number>`count(*)::int` })
         .from(users)
         .where(eq(users.role, "admin"));
-      if (count === 0 && (await grantFirstAdmin(db, lib.id, input.userId, email))) return;
+      if (count === 0 && (await grantFirstAdmin(db, input.userId, email))) return;
     }
   }
   await claimInvitations(db, email);

@@ -27,7 +27,6 @@ describe("resolveSignInUser", () => {
     const admin = await makeUser(db, lib.id, "admin");
     const [invitee] = await db.insert(users).values({ email: "expired-invite@example.com" }).returning();
     const invite = await createInvitation(db, {
-      libraryId: lib.id,
       email: invitee.email,
       role: "member",
       createdBy: admin.id,

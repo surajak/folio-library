@@ -119,7 +119,6 @@ describe("createInvitationAction", () => {
     const lib = await makeLibrary(db);
     const admin = await makeUser(db, lib.id, "admin");
     const invite = await createInvitation(db, {
-      libraryId: lib.id,
       email: "denied-revoke@example.com",
       role: "member",
       createdBy: admin.id,

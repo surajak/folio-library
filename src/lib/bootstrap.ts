@@ -51,7 +51,7 @@ export async function recoverFirstAdmin(db: DB, email: string, configEmail: stri
     throw new Error(`No account with email ${normalized} has signed in yet; they must complete one Google sign-in first`);
   }
   // The authoritative zero-admin check lives inside grantFirstAdmin's lock; this only catches a race.
-  if (!(await grantFirstAdmin(db, lib.id, user.id, normalized))) {
+  if (!(await grantFirstAdmin(db, user.id, normalized))) {
     throw new Error(`Could not grant admin to ${normalized}: the default library already has an admin`);
   }
   return true;

@@ -23,7 +23,7 @@ export async function createInvitationAction(input: z.input<typeof invitationInp
     const db = await getDb();
     let invitee = await db.query.users.findFirst({ where: eq(users.email, email) });
     if (!invitee) [invitee] = await db.insert(users).values({ email }).returning();
-    await createInvitation(db, { libraryId: admin.library.id, email, role: data.role, createdBy: admin.id, subjectUserId: invitee.id });
+    await createInvitation(db, { email, role: data.role, createdBy: admin.id, subjectUserId: invitee.id });
     revalidatePath("/invitations");
     return {};
   });
@@ -32,9 +32,9 @@ export async function createInvitationAction(input: z.input<typeof invitationInp
 /** Revokes an active invitation in the current library. */
 export async function revokeInvitationAction(invitationId: string) {
   return run(async () => {
-    const admin = await authorize("users:manage");
+    await authorize("users:manage");
     const db = await getDb();
-    await revokeInvitation(db, invitationId, admin.library.id);
+    await revokeInvitation(db, invitationId);
     revalidatePath("/invitations");
     return {};
   });
