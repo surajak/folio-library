@@ -115,6 +115,11 @@ export const personInput = z.object({
   role: z.enum(["admin", "librarian", "member"]),
 });
 
+export const invitationInput = z.object({
+  email: z.string().trim().toLowerCase().email(issue("validation.email")),
+  role: z.enum(["admin", "librarian", "member"]),
+});
+
 export const fineInput = z.object({
   userId: z.string().uuid(),
   amount: cents("fields.amount").refine((c) => c > 0, issue("validation.amountPositive")),

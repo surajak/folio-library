@@ -50,7 +50,7 @@ export function normalizeEmail(email: string): string {
 
 export async function createInvitation(
   db: DB,
-  input: { libraryId: string; email: string; role: Role; createdBy: string },
+  input: { libraryId: string; email: string; role: Role; createdBy: string; subjectUserId?: string },
 ): Promise<Invitation> {
   const email = normalizeEmail(input.email);
   return db.transaction(async (tx) => {
@@ -84,10 +84,11 @@ export async function createInvitation(
 
     const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.createdBy)).limit(1);
     const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, input.libraryId)).limit(1);
-    // Audit has no subject until the invitee signs in; their email is in the message.
+    // The caller creates the invitee's user row first, so audit can name a subject; the email is in the message either way.
     await tx.insert(activity).values({
       libraryId: input.libraryId,
       actorId: input.createdBy,
+      subjectUserId: input.subjectUserId,
       action: "user.invite",
       ...audit("activity.userInvite", auditParams(creator?.name ?? creator?.email ?? email, email, invite.role, lib?.name ?? null)),
     });
