@@ -40,9 +40,10 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   if (!uid) return null;
   const db = await getDb();
   const account = await db.query.users.findFirst({ where: eq(users.id, uid) });
-  // Only the pre-made demo accounts can use the app.
-  if (!account?.isDemo) return null;
+  if (!account) return null;
 
+  // The membership check below is the access gate: demo accounts and invited
+  // Google users alike get in only with a membership in some library.
   const rows = await loadMemberships(uid);
   if (!rows.length) return null;
   const wanted = (await cookies()).get(LIBRARY_COOKIE)?.value;
