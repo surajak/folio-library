@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { createTestDb, makeLibrary, makeUser } from "./helpers/db";
-import { invitations, users } from "@/lib/db/schema";
+import { activity, invitations, users } from "@/lib/db/schema";
 import { claimInvitations, createInvitation, grantFirstAdmin, listInvitations, normalizeEmail, revokeInvitation } from "@/lib/invitations";
 
 // Each test boots and migrates its own in-memory Postgres; allow for load in the full suite.
@@ -41,12 +41,24 @@ function interleaveRoleAssignment(query: object, tx: Tx, state: { isUserSelect: 
 describe("invitations", () => {
   it("normalizes email and sets a seven-day expiry", async () => {
     const db = await createTestDb();
-    await makeLibrary(db);
+    const library = await makeLibrary(db);
     const admin = await makeUser(db, "admin");
     const invite = await createInvitation(db, { email: "  Reader@Example.COM ", role: "librarian", createdBy: admin.id });
     expect(normalizeEmail("  Reader@Example.COM ")).toBe("reader@example.com");
     expect(invite.email).toBe("reader@example.com");
     expect(invite.expiresAt.getTime() - invite.createdAt.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
+    const [audit] = await db.select().from(activity).where(eq(activity.action, "user.invite"));
+    expect(audit.i18n?.params?.library).toBe(library.name);
+  }, TIMEOUT);
+  it("creates an invitation and audit row without library settings", async () => {
+    const db = await createTestDb();
+    const admin = await makeUser(db, "admin");
+
+    const invite = await createInvitation(db, { email: "reader@example.com", role: "member", createdBy: admin.id });
+
+    expect((await db.select().from(invitations).where(eq(invitations.id, invite.id)))[0]).toBeDefined();
+    const [audit] = await db.select().from(activity).where(eq(activity.action, "user.invite"));
+    expect(audit.i18n?.params?.library).toBeNull();
   }, TIMEOUT);
   it("refuses invite for an existing member", async () => {
     const db = await createTestDb();
@@ -95,6 +107,7 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("does not downgrade an existing role when claimed", async () => {
     const db = await createTestDb();
+    await makeLibrary(db);
     const admin = await makeUser(db, "admin");
     const [reader] = await db.insert(users).values({ email: "existing@example.com", role: "admin" }).returning();
     await db.insert(invitations).values({
@@ -109,6 +122,7 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("keeps a role assigned after the initial read while claiming", async () => {
     const db = await createTestDb();
+    await makeLibrary(db);
     const admin = await makeUser(db, "admin");
     const [reader] = await db.insert(users).values({ email: "raced@example.com" }).returning();
     await db.insert(invitations).values({

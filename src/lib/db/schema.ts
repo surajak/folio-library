@@ -121,7 +121,6 @@ export const books = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-
     index("books_title_idx").on(t.title),
     index("books_author_idx").on(t.author),
   ],
@@ -165,7 +164,6 @@ export const loans = pgTable(
     renewals: integer("renewals").notNull().default(0),
   },
   (t) => [
-
     index("loans_book_idx").on(t.bookId),
     index("loans_copy_idx").on(t.copyId),
     index("loans_user_idx").on(t.userId),

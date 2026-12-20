@@ -52,9 +52,6 @@ export async function createInvitation(
 ): Promise<Invitation> {
   const email = normalizeEmail(input.email);
   return db.transaction(async (tx) => {
-    const library = await getLibrarySettings(tx);
-    if (!library) throw new Error("No library settings exist");
-
     const [active] = await tx
       .select({ id: invitations.id })
       .from(invitations)
@@ -82,7 +79,11 @@ export async function createInvitation(
       .returning();
 
     const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.createdBy)).limit(1);
-    const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, library.id)).limit(1);
+    const [lib] = await tx
+      .select({ name: libraries.name })
+      .from(libraries)
+      .orderBy(asc(libraries.createdAt))
+      .limit(1);
     // The caller creates the invitee's user row first, so audit can name a subject; the email is in the message either way.
     await tx.insert(activity).values({
       actorId: input.createdBy,

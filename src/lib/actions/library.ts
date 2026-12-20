@@ -5,6 +5,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { activity, libraries, notifications } from "@/lib/db/schema";
+import { getLibrarySettings } from "@/lib/settings";
 import { authorize } from "@/lib/session";
 import { librarySettingsInput } from "@/lib/validation";
 import { getI18n } from "@/i18n/server";
@@ -16,6 +17,8 @@ export async function updateLibrarySettings(input: z.input<typeof librarySetting
     const user = await authorize("settings:manage");
     const d = librarySettingsInput.parse(input);
     const db = await getDb();
+    const library = await getLibrarySettings(db);
+    if (!library) throw new Error("No library settings exist");
     await db
       .update(libraries)
       .set({
@@ -32,7 +35,7 @@ export async function updateLibrarySettings(input: z.input<typeof librarySetting
         blockAtCents: d.blockAt,
         currency: d.currency,
       })
-      .where(eq(libraries.id, user.library.id));
+      .where(eq(libraries.id, library.id));
     await db.insert(activity).values({
       actorId: user.id,
       action: "library.settings",

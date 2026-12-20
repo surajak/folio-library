@@ -23,6 +23,8 @@ import { generateReminders } from "@/lib/reminders";
 import { DAY, makeBook, makeHold, makeLibrary, makeLoan, makeUser, openLoans, resetDb } from "./helpers/db";
 import type { DB } from "@/lib/db/client";
 import type { Library } from "@/lib/db/schema";
+import { updateLibrarySettings } from "@/lib/actions/library";
+import { authorize, type CurrentUser } from "@/lib/session";
 
 // Point the library code at a fresh in-memory Postgres instead of the app database.
 vi.mock("@/lib/db/client", async () => {
@@ -30,6 +32,9 @@ vi.mock("@/lib/db/client", async () => {
   const db = createTestDb();
   return { getDb: () => db };
 });
+vi.mock("@/lib/session", () => ({ authorize: vi.fn() }));
+vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 let db: DB;
 let lib: Library; // default rules: 14 days, 5 books, 2 renewals, 3-day pickup, $0.25/day, cap $10, block at $5
@@ -450,6 +455,39 @@ describe("public catalogue", () => {
     const { getLibrarySettings } = await import("@/lib/settings");
     expect((await getLibrarySettings(db))?.id).toBe(lib.id);
   });
+
+  it("updates settings without a tenant context on the authorized user", async () => {
+    const admin = await makeUser(db, "admin");
+    vi.mocked(authorize).mockResolvedValue({
+      id: admin.id,
+      name: admin.name ?? admin.email,
+      email: admin.email,
+      image: null,
+      role: "admin",
+    } as unknown as CurrentUser);
+
+    const result = await updateLibrarySettings({
+      name: "Updated Library",
+      tagline: "Single settings row",
+      loanDays: 21,
+      maxLoans: 4,
+      maxRenewals: 1,
+      holdPickupDays: 5,
+      finePerDay: 0.3,
+      fineGraceDays: 2,
+      maxFine: 12,
+      lostItemFee: 25,
+      blockAt: 6,
+      currency: "USD",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(await db.query.libraries.findFirst({ where: eq(libraries.id, lib.id) })).toMatchObject({
+      name: "Updated Library",
+      loanDays: 21,
+      finePerDayCents: 30,
+    });
+  });
 });
 
 describe("reminders", () => {
@@ -483,7 +521,6 @@ describe("demo seed", () => {
     await seedDemo(db);
 
     expect(await rows(sql`select id from libraries`)).toHaveLength(1);
-    // No copy is on two open loans, open loans are on active copies, and nothing crosses libraries.
     expect(await rows(sql`select copy_id from loans where returned_at is null group by copy_id having count(*) > 1`)).toHaveLength(0);
     expect(await rows(sql`select l.id from loans l join copies c on c.id = l.copy_id where l.returned_at is null and c.status <> 'active'`)).toHaveLength(0);
     expect(await rows(sql`select l.id from loans l join copies c on c.id = l.copy_id where c.book_id <> l.book_id`)).toHaveLength(0);
