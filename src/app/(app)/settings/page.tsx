@@ -1,12 +1,11 @@
-import { DatabaseZap, Mail } from "lucide-react";
-import { DEMO_MODE } from "@/auth";
+import { Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/books/bits";
 import { emailConfigured } from "@/lib/email";
 import { getI18n } from "@/i18n/server";
 import { requirePermissionPage } from "@/lib/session";
-import { ResetDemoButton, SettingsForm } from "./settings-forms";
+import { SettingsForm } from "./settings-forms";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -65,19 +64,6 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
 
-        {DEMO_MODE && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <DatabaseZap className="size-5 text-primary" /> {t("settings.demoData")}
-              </CardTitle>
-              <CardDescription>{t("settings.demoDataBody")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ResetDemoButton />
-            </CardContent>
-          </Card>
-        )}
       </div>
     </div>
   );

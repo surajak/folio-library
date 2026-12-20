@@ -2,25 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, RotateCcw, Save } from "lucide-react";
+import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { resetDemoData, updateLibrarySettings } from "@/lib/actions/library";
+import { updateLibrarySettings } from "@/lib/actions/library";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
 
@@ -147,41 +136,3 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
   );
 }
 
-export function ResetDemoButton() {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const { t } = useI18n();
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant="outline" disabled={pending}>
-          {pending ? <Loader2 className="animate-spin" /> : <RotateCcw />} {t("settings.resetNow")}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("settings.resetTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>{t("settings.resetBody")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={(e) => {
-              e.preventDefault();
-              start(async () => {
-                const res = await resetDemoData();
-                if (res.ok) {
-                  toast.success(res.message);
-                  router.push("/dashboard");
-                  router.refresh();
-                } else toast.error(res.error);
-              });
-            }}
-          >
-            {t("settings.reset")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}

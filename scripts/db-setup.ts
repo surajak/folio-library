@@ -14,8 +14,7 @@ import "dotenv/config";
 import path from "node:path";
 import { ensureInitialLibrary } from "../src/lib/bootstrap";
 import { getDb } from "../src/lib/db/client";
-import { seed, seedIfEmpty } from "../src/lib/db/seed";
-import { isProduction, productionConfig } from "../src/lib/mode";
+import { isDemoMode, isProduction, productionConfig } from "../src/lib/mode";
 
 async function main() {
   const reset = process.argv.includes("--reset");
@@ -53,7 +52,14 @@ async function main() {
     process.exit(0);
   }
 
-  const result = reset ? await seed(db, { reset: true }) : await seedIfEmpty(db);
+  if (!isDemoMode) throw new Error("Demo seed refused in production mode");
+  const { seedDemo, seedDemoIfEmpty } = await import("../src/demo/seed");
+  if (reset) {
+    await seedDemo(db);
+  } else {
+    await seedDemoIfEmpty(db);
+  }
+  const result = reset ? { reset: true } : { seeded: true };
   console.log(result ? `✓ Seeded ${JSON.stringify(result)}` : "✓ Database already has data, skipped seeding");
   process.exit(0);
 }

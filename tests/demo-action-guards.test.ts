@@ -7,8 +7,8 @@ vi.mock("@/lib/mode", async (importOriginal) => {
   return { ...actual, MODE: "production" };
 });
 
-import { addPerson } from "@/lib/actions/misc";
-import { resetDemoData } from "@/lib/actions/library";
+import { addPerson } from "@/demo/person";
+import { resetDemoData } from "@/demo/reset";
 import { getDb } from "@/lib/db/client";
 import { authorize } from "@/lib/session";
 
@@ -18,7 +18,7 @@ describe("demo-only action guards", () => {
   });
 
   it("rejects addPerson in production before authorization or database access", async () => {
-    await expect(addPerson({ email: "reader@example.com", name: "Reader", role: "member" })).rejects.toThrow(
+    await expect(addPerson({} as never, { email: "reader@example.com", name: "Reader", role: "member" })).rejects.toThrow(
       '"addPerson" is only available in demo mode',
     );
     expect(authorize).not.toHaveBeenCalled();
@@ -26,7 +26,7 @@ describe("demo-only action guards", () => {
   });
 
   it("rejects resetDemoData in production before authorization or database access", async () => {
-    await expect(resetDemoData()).rejects.toThrow('"resetDemoData" is only available in demo mode');
+    await expect(resetDemoData({} as never)).rejects.toThrow('"resetDemoData" is only available in demo mode');
     expect(authorize).not.toHaveBeenCalled();
     expect(getDb).not.toHaveBeenCalled();
   });

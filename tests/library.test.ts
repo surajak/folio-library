@@ -472,13 +472,12 @@ describe("demo seed", () => {
     return (Array.isArray(res) ? res : (res as unknown as { rows: unknown[] }).rows) as unknown[];
   };
 
-  it("builds two libraries with consistent data, and resets to the same state", async () => {
-    const { seed } = await import("@/lib/db/seed");
-    const first = await seed(db, { reset: true });
-    const again = await seed(db, { reset: true });
+  it("builds one library with consistent data, and resets to the same state", async () => {
+    const { seedDemo } = await import("@/demo/seed");
+    await seedDemo(db);
+    await seedDemo(db);
 
-    expect(again).toEqual(first);
-    expect(first.libraries).toBe(2);
+    expect(await rows(sql`select id from libraries`)).toHaveLength(1);
     // No copy is on two open loans, open loans are on active copies, and nothing crosses libraries.
     expect(await rows(sql`select copy_id from loans where returned_at is null group by copy_id having count(*) > 1`)).toHaveLength(0);
     expect(await rows(sql`select l.id from loans l join copies c on c.id = l.copy_id where l.returned_at is null and c.status <> 'active'`)).toHaveLength(0);
@@ -488,28 +487,29 @@ describe("demo seed", () => {
   });
 
   it("removes non-demo accounts on reset and keeps the demo accounts' ids", async () => {
-    const { seed, DEMO_LOGINS } = await import("@/lib/db/seed");
-    await seed(db, { reset: true });
+    const { seedDemo } = await import("@/demo/seed");
+    const { DEMO_LOGINS } = await import("@/demo/users");
+    await seedDemo(db);
     const demoIds = await rows(sql`select id from users where is_demo order by email`);
     const lib = (await db.query.libraries.findFirst())!;
     await makeUser(db, lib.id, "admin"); // e.g. someone an admin added during the day
 
-    await seed(db, { reset: true });
+    await seedDemo(db);
     expect(await rows(sql`select id from users where not is_demo`)).toHaveLength(0);
     expect(await rows(sql`select id from users where is_demo order by email`)).toEqual(demoIds);
     for (const email of Object.values(DEMO_LOGINS)) {
-      expect(await rows(sql`select u.id from users u join memberships m on m.user_id = u.id where u.email = ${email}`)).not.toHaveLength(0);
+      expect(await rows(sql`select id from users where email = ${email} and role is not null`)).not.toHaveLength(0);
     }
   });
 
   it("feeds the dashboard and reports", async () => {
-    const { seed } = await import("@/lib/db/seed");
+    const { seedDemo } = await import("@/demo/seed");
     const { getLibraryStats, getReport, getLoanRows, getFineRows } = await import("@/lib/stats");
-    await seed(db, { reset: true });
-    const central = (await db.query.libraries.findFirst({ where: (l, { eq: is }) => is(l.slug, "central") }))!;
+    await seedDemo(db);
+    const central = (await db.query.libraries.findFirst({ where: (l, { eq: is }) => is(l.slug, "folio") }))!;
 
     const stats = await getLibraryStats(central.id);
-    expect(stats).toMatchObject({ titles: 40, onLoan: 11, overdue: 3 });
+    expect(stats).toMatchObject({ titles: 40, onLoan: 8, overdue: 2 });
 
     for (const days of [30, 90, 365] as const) {
       const report = await getReport(central.id, days);

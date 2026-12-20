@@ -4,16 +4,10 @@ import Google from "next-auth/providers/google";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { users, type Role } from "@/lib/db/schema";
-import { DEMO_LOGINS } from "@/lib/db/seed";
+import { DEMO_LOGINS } from "@/demo/users";
 import { completeSignIn, normalizeEmail } from "@/lib/invitations";
 import { resolveSignInUser } from "@/lib/sign-in-user";
 import { isDemoMode, isProduction, productionConfig } from "@/lib/mode";
-
-/**
- * Alias for `isDemoMode` from src/lib/mode.ts, kept for the demo reset call sites
- * (settings page, cron route, reset action) until they move to the mode helpers.
- */
-export const DEMO_MODE = isDemoMode;
 
 /** Only the provider registered for the current mode can hold a valid session. */
 const ACTIVE_PROVIDER = isProduction ? "google" : "demo";

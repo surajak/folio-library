@@ -3,7 +3,8 @@ import { and, eq, lt } from "drizzle-orm";
 import { isDemoMode } from "@/lib/mode";
 import { getDb } from "@/lib/db/client";
 import { holds } from "@/lib/db/schema";
-import { seed } from "@/lib/db/seed";
+import { resetDemoData } from "@/demo/reset";
+import { seedDemo } from "@/demo/seed";
 import { processHoldQueue } from "@/lib/library";
 import { deliverPendingEmails, generateReminders, pruneNotifications } from "@/lib/reminders";
 
@@ -26,7 +27,9 @@ export async function GET(req: Request) {
   const result: Record<string, unknown> = {};
 
   if (isDemoMode && process.env.DEMO_RESET !== "false") {
-    result.demoReset = await seed(db, { reset: true });
+    await resetDemoData(db);
+    await seedDemo(db);
+    result.demoReset = true;
   }
 
   const stale = await db

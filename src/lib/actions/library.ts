@@ -3,10 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { MODE, assertDemoOnly } from "@/lib/mode";
 import { getDb } from "@/lib/db/client";
 import { activity, libraries, notifications } from "@/lib/db/schema";
-import { seed } from "@/lib/db/seed";
 import { authorize } from "@/lib/session";
 import { librarySettingsInput } from "@/lib/validation";
 import { getI18n } from "@/i18n/server";
@@ -44,19 +42,6 @@ export async function updateLibrarySettings(input: z.input<typeof librarySetting
     revalidatePath("/", "layout");
     const { t } = await getI18n();
     return { message: t("actions.settingsSaved") };
-  });
-}
-
-/** Demo only: restore the sample data (the nightly job does the same). */
-export async function resetDemoData() {
-  assertDemoOnly("resetDemoData", MODE);
-  return run(async () => {
-    await authorize("settings:manage");
-    const db = await getDb();
-    await seed(db, { reset: true });
-    revalidatePath("/", "layout");
-    const { t } = await getI18n();
-    return { message: t("actions.demoRestored") };
   });
 }
 

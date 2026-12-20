@@ -33,8 +33,6 @@ async function createDb(): Promise<DB> {
   const db = drizzle(client, { schema });
   await migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
 
-  const { seedIfEmpty } = await import("./seed");
-  await seedIfEmpty(db as unknown as DB);
   return db as unknown as DB;
 }
 
