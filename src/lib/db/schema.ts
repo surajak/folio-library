@@ -74,23 +74,6 @@ export const users = pgTable("users", {
   ...timestamps,
 });
 
-/** A person's role in one library. The same account can be a librarian here and a member there. */
-export const memberships = pgTable(
-  "memberships",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    role: roleEnum("role").notNull().default("member"),
-    ...timestamps,
-  },
-  (t) => [uniqueIndex("memberships_library_user_idx").on(t.libraryId, t.userId), index("memberships_user_idx").on(t.userId)],
-);
-
 /** A single-use, expiring grant of a library role to an email address. */
 export const invitations = pgTable(
   "invitations",
@@ -304,21 +287,14 @@ export const activity = pgTable(
 );
 
 export const librariesRelations = relations(libraries, ({ many }) => ({
-  memberships: many(memberships),
   books: many(books),
 }));
 
 export const usersRelations = relations(users, ({ many }) => ({
-  memberships: many(memberships),
   loans: many(loans),
   holds: many(holds),
   reviews: many(reviews),
   fines: many(fines),
-}));
-
-export const membershipsRelations = relations(memberships, ({ one }) => ({
-  library: one(libraries, { fields: [memberships.libraryId], references: [libraries.id] }),
-  user: one(users, { fields: [memberships.userId], references: [users.id] }),
 }));
 
 export const booksRelations = relations(books, ({ one, many }) => ({

@@ -16,7 +16,7 @@ export default async function NewBookPage() {
   return (
     <>
       <PageHeader title={t("bookForm.newTitle")} description={t("bookForm.newDescription", { library: user.library.name })} />
-      <BookForm initial={EMPTY_BOOK} genres={await getGenres(user.library.id)} aiAvailable={aiEnabled()} />
+      <BookForm initial={EMPTY_BOOK} genres={await getGenres()} aiAvailable={aiEnabled()} />
     </>
   );
 }

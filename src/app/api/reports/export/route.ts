@@ -21,7 +21,7 @@ export async function GET(req: Request) {
 
   let rows: (string | number | null)[][];
   if (type === "loans") {
-    const loans = await getLoanRows(lib.id, days);
+    const loans = await getLoanRows(days);
     rows = [
       ["borrowed", "due", "returned", "days_late", "renewals", "title", "author", "barcode", "member", "email"],
       ...loans.map((l) => [
@@ -38,13 +38,13 @@ export async function GET(req: Request) {
       ]),
     ];
   } else if (type === "fines") {
-    const fines = await getFineRows(lib.id, days);
+    const fines = await getFineRows(days);
     rows = [
       ["charged", `amount_${lib.currency.toLowerCase()}`, "reason", "status", "settled", "member", "email", "note"],
       ...fines.map((f) => [iso(f.createdAt), amount(f.amountCents), f.reason, f.status, iso(f.resolvedAt), f.member, f.email, f.note]),
     ];
   } else {
-    const r = await getReport(lib.id, days);
+    const r = await getReport(days);
     rows = [
       [r.bucket, "loans", "late_loans", `fines_charged_${lib.currency.toLowerCase()}`],
       ...r.periods.map((p) => [p.period, p.loans, p.late, amount(p.finesCents)]),

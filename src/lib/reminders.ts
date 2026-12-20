@@ -6,6 +6,7 @@ import { libraries, loans, notifications, users, type Notification } from "@/lib
 import { emailConfigured, isDeliverable, sendEmail } from "@/lib/email";
 import { daysLate, overdueFineCents } from "@/lib/money";
 import { english, stored, type StoredText } from "@/i18n/stored";
+import { getLibrarySettings } from "@/lib/settings";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Members get a "due soon" reminder this many days before the due date. */
@@ -35,51 +36,50 @@ export async function notify(db: Executor, { title, body, ...n }: NewNotificatio
  * The dedupe key makes it safe to run as often as you like.
  */
 export async function generateReminders(db: DB, now = new Date()) {
-  const libs = await db.select().from(libraries);
+  const lib = await getLibrarySettings(db);
+  if (!lib) return { created: 0 };
   let created = 0;
-  for (const lib of libs) {
-    const open = await db.query.loans.findMany({
-      where: and(eq(loans.libraryId, lib.id), isNull(loans.returnedAt), lte(loans.dueAt, new Date(now.getTime() + DUE_SOON_DAYS * DAY))),
-      with: { book: { columns: { id: true, title: true } } },
-    });
-    for (const loan of open) {
-      const href = "/loans?view=mine";
-      // Due later today still counts as "due", not overdue (fines count calendar days).
-      if (loan.dueAt >= now || daysLate(loan.dueAt, now) === 0) {
-        const row = await notify(db, {
-          userId: loan.userId,
-          libraryId: lib.id,
-          kind: "due_soon",
-          title:
-            daysLate(now, loan.dueAt) === 0
-              ? stored("notify.dueToday.title", { title: loan.book.title })
-              : stored("notify.dueSoon.title", { title: loan.book.title, date: loan.dueAt }),
-          body: lib.finePerDayCents
-            ? stored("notify.dueSoon.bodyFine", { library: lib.name, amount: { cents: lib.finePerDayCents, currency: lib.currency } })
-            : stored("notify.dueSoon.body", { library: lib.name }),
-          href,
-          createdAt: now,
-          dedupeKey: `due_soon:${loan.id}:${loan.dueAt.toISOString().slice(0, 10)}`,
-        });
-        if (row) created++;
-      } else {
-        const late = daysLate(loan.dueAt, now);
-        const week = Math.floor((late - 1) / 7);
-        const fine = overdueFineCents(lib, loan.dueAt, now);
-        const row = await notify(db, {
-          userId: loan.userId,
-          libraryId: lib.id,
-          kind: "overdue",
-          title: stored("notify.overdue.title", { title: loan.book.title, count: late }),
-          body: fine
-            ? stored("notify.overdue.bodyFine", { library: lib.name, amount: { cents: fine, currency: lib.currency } })
-            : stored("notify.overdue.body", { library: lib.name }),
-          href,
-          createdAt: now,
-          dedupeKey: `overdue:${loan.id}:${loan.dueAt.toISOString().slice(0, 10)}:w${week}`,
-        });
-        if (row) created++;
-      }
+  const open = await db.query.loans.findMany({
+    where: and(isNull(loans.returnedAt), lte(loans.dueAt, new Date(now.getTime() + DUE_SOON_DAYS * DAY))),
+    with: { book: { columns: { id: true, title: true } } },
+  });
+  for (const loan of open) {
+    const href = "/loans?view=mine";
+    // Due later today still counts as "due", not overdue (fines count calendar days).
+    if (loan.dueAt >= now || daysLate(loan.dueAt, now) === 0) {
+      const row = await notify(db, {
+        userId: loan.userId,
+        libraryId: lib.id,
+        kind: "due_soon",
+        title:
+          daysLate(now, loan.dueAt) === 0
+            ? stored("notify.dueToday.title", { title: loan.book.title })
+            : stored("notify.dueSoon.title", { title: loan.book.title, date: loan.dueAt }),
+        body: lib.finePerDayCents
+          ? stored("notify.dueSoon.bodyFine", { library: lib.name, amount: { cents: lib.finePerDayCents, currency: lib.currency } })
+          : stored("notify.dueSoon.body", { library: lib.name }),
+        href,
+        createdAt: now,
+        dedupeKey: `due_soon:${loan.id}:${loan.dueAt.toISOString().slice(0, 10)}`,
+      });
+      if (row) created++;
+    } else {
+      const late = daysLate(loan.dueAt, now);
+      const week = Math.floor((late - 1) / 7);
+      const fine = overdueFineCents(lib, loan.dueAt, now);
+      const row = await notify(db, {
+        userId: loan.userId,
+        libraryId: lib.id,
+        kind: "overdue",
+        title: stored("notify.overdue.title", { title: loan.book.title, count: late }),
+        body: fine
+          ? stored("notify.overdue.bodyFine", { library: lib.name, amount: { cents: fine, currency: lib.currency } })
+          : stored("notify.overdue.body", { library: lib.name }),
+        href,
+        createdAt: now,
+        dedupeKey: `overdue:${loan.id}:${loan.dueAt.toISOString().slice(0, 10)}:w${week}`,
+      });
+      if (row) created++;
     }
   }
   return { created };

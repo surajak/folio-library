@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { PageHeader } from "@/components/books/bits";
 import { BookForm } from "@/components/books/book-form";
 import { aiEnabled } from "@/lib/ai";
@@ -15,11 +15,11 @@ export async function generateMetadata() {
 }
 
 export default async function EditBookPage({ params }: PageProps<"/books/[id]/edit">) {
-  const user = await requirePermissionPage("books:manage");
+  await requirePermissionPage("books:manage");
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const db = await getDb();
-  const book = await db.query.books.findFirst({ where: and(eq(books.id, id), eq(books.libraryId, user.library.id)) });
+  const book = await db.query.books.findFirst({ where: eq(books.id, id) });
   if (!book) notFound();
   const { t } = await getI18n();
 
@@ -29,7 +29,7 @@ export default async function EditBookPage({ params }: PageProps<"/books/[id]/ed
       <PageHeader title={t("bookForm.editTitle")} description={book.title} />
       <BookForm
         bookId={book.id}
-        genres={await getGenres(user.library.id)}
+        genres={await getGenres()}
         aiAvailable={aiEnabled()}
         initial={{
           title: book.title,

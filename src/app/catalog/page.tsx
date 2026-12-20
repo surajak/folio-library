@@ -46,8 +46,8 @@ export default async function PublicCataloguePage({ searchParams }: PageProps<"/
   const sort = (SORTS as readonly string[]).includes(sortParam ?? "") ? (sortParam as Sort) : undefined;
 
   const [genres, books] = await Promise.all([
-    getGenres(library.id),
-    searchBooks({ libraryId: library.id, q, genre, availableOnly, sort, limit: 120 }),
+    getGenres(),
+    searchBooks({ q, genre, availableOnly, sort, limit: 120 }),
   ]);
   const filtered = Boolean(q || genre || availableOnly);
 

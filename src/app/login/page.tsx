@@ -25,7 +25,7 @@ export default async function LoginPage() {
   }
   const { t } = await getI18n();
   const lib = await getLibrarySettings(await getDb());
-  const featured = lib ? (await searchBooks({ libraryId: lib.id, sort: "popular", limit: 12 })).filter((b) => b.coverUrl).slice(0, 5) : [];
+  const featured = lib ? (await searchBooks({ sort: "popular", limit: 12 })).filter((b) => b.coverUrl).slice(0, 5) : [];
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">

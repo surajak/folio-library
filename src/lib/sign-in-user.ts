@@ -1,7 +1,7 @@
 // Deliberately not marked "server-only": the test suite imports this directly.
 import { and, eq, gt } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { invitations, memberships, users } from "@/lib/db/schema";
+import { invitations, users } from "@/lib/db/schema";
 import { normalizeEmail } from "@/lib/invitations";
 
 /**
@@ -27,11 +27,10 @@ export async function resolveSignInUser(
         .from(invitations)
         .where(and(eq(invitations.email, email), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
         .limit(1);
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  const [existing] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.email, email)).limit(1);
   if (existing) {
-    if (isBootstrapEligible || activeInvitation) return existing.id;
-    const [membership] = await db.select({ id: memberships.id }).from(memberships).where(eq(memberships.userId, existing.id)).limit(1);
-    return membership ? existing.id : null;
+    if (isBootstrapEligible || activeInvitation || existing.role !== null) return existing.id;
+    return null;
   }
   if (!isBootstrapEligible && !activeInvitation) return null;
 

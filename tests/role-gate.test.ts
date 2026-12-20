@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { memberships, users, type Role } from "@/lib/db/schema";
+import { users, type Role } from "@/lib/db/schema";
 import { createTestDb, makeLibrary } from "./helpers/db";
 import type { DB } from "@/lib/db/client";
 
@@ -27,9 +27,8 @@ beforeEach(async () => {
 
 describe("role gate", () => {
   it("a null role grants no access", async () => {
-    const lib = await makeLibrary(db);
+    await makeLibrary(db);
     const [user] = await db.insert(users).values({ email: "null-role@test.local", role: null }).returning();
-    await db.insert(memberships).values({ libraryId: lib.id, userId: user.id, role: "member" });
     mocks.auth.mockResolvedValue({ user: { id: user.id } });
 
     const first = await import("@/lib/session");
@@ -41,10 +40,9 @@ describe("role gate", () => {
     expect((await fresh.getCurrentUser())?.role).toBe("member");
   });
 
-  it("roles come from the user row, not from memberships", async () => {
-    const lib = await makeLibrary(db);
+  it("roles come from the user row", async () => {
+    await makeLibrary(db);
     const [user] = await db.insert(users).values({ email: "role-source@test.local", role: "librarian" }).returning();
-    await db.insert(memberships).values({ libraryId: lib.id, userId: user.id, role: "admin" });
     mocks.auth.mockResolvedValue({ user: { id: user.id } });
 
     const { getCurrentUser } = await import("@/lib/session");

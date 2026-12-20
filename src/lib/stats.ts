@@ -1,29 +1,25 @@
 import "server-only";
 import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { activity, books, copies, fines, holds, loans, memberships, users } from "@/lib/db/schema";
+import { activity, books, copies, fines, holds, loans, users } from "@/lib/db/schema";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-export async function getLibraryStats(libraryId: string) {
+export async function getLibraryStats() {
   const db = await getDb();
   const now = new Date();
   const [[titles], [copyCount], [onLoan], [overdue], [members], [waiting], [last30], [owed]] = await Promise.all([
-    db.select({ n: sql<number>`count(*)::int` }).from(books).where(eq(books.libraryId, libraryId)),
-    db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(copies)
-      .innerJoin(books, eq(books.id, copies.bookId))
-      .where(and(eq(books.libraryId, libraryId), eq(copies.status, "active"))),
-    db.select({ n: sql<number>`count(*)::int` }).from(loans).where(and(eq(loans.libraryId, libraryId), isNull(loans.returnedAt))),
-    db.select({ n: sql<number>`count(*)::int` }).from(loans).where(and(eq(loans.libraryId, libraryId), isNull(loans.returnedAt), lt(loans.dueAt, now))),
-    db.select({ n: sql<number>`count(*)::int` }).from(memberships).where(and(eq(memberships.libraryId, libraryId), eq(memberships.role, "member"))),
-    db.select({ n: sql<number>`count(*)::int` }).from(holds).where(and(eq(holds.libraryId, libraryId), eq(holds.status, "waiting"))),
-    db.select({ n: sql<number>`count(*)::int` }).from(loans).where(and(eq(loans.libraryId, libraryId), gte(loans.borrowedAt, new Date(now.getTime() - 30 * DAY)))),
+    db.select({ n: sql<number>`count(*)::int` }).from(books),
+    db.select({ n: sql<number>`count(*)::int` }).from(copies).innerJoin(books, eq(books.id, copies.bookId)).where(eq(copies.status, "active")),
+    db.select({ n: sql<number>`count(*)::int` }).from(loans).where(isNull(loans.returnedAt)),
+    db.select({ n: sql<number>`count(*)::int` }).from(loans).where(and(isNull(loans.returnedAt), lt(loans.dueAt, now))),
+    db.select({ n: sql<number>`count(*)::int` }).from(users).where(eq(users.role, "member")),
+    db.select({ n: sql<number>`count(*)::int` }).from(holds).where(eq(holds.status, "waiting")),
+    db.select({ n: sql<number>`count(*)::int` }).from(loans).where(gte(loans.borrowedAt, new Date(now.getTime() - 30 * DAY))),
     db
       .select({ n: sql<number>`coalesce(sum(${fines.amountCents}), 0)::int`, people: sql<number>`count(distinct ${fines.userId})::int` })
       .from(fines)
-      .where(and(eq(fines.libraryId, libraryId), eq(fines.status, "open"))),
+      .where(eq(fines.status, "open")),
   ]);
   return {
     titles: titles.n,
@@ -40,7 +36,7 @@ export async function getLibraryStats(libraryId: string) {
 }
 
 /** Loans started per week for the last N weeks (zero-filled). */
-export async function getWeeklyLoans(libraryId: string, weeks = 12) {
+export async function getWeeklyLoans(weeks = 12) {
   const db = await getDb();
   const since = new Date(Date.now() - weeks * 7 * DAY);
   const rows = await db
@@ -49,7 +45,7 @@ export async function getWeeklyLoans(libraryId: string, weeks = 12) {
       loans: sql<number>`count(*)::int`,
     })
     .from(loans)
-    .where(and(eq(loans.libraryId, libraryId), gte(loans.borrowedAt, since)))
+    .where(gte(loans.borrowedAt, since))
     .groupBy(sql`1`)
     .orderBy(sql`1`);
   const byWeek = new Map(rows.map((r) => [r.week, r]));
@@ -64,44 +60,43 @@ export async function getWeeklyLoans(libraryId: string, weeks = 12) {
   return out.slice(-weeks);
 }
 
-export async function getGenreBreakdown(libraryId: string, days = 90) {
+export async function getGenreBreakdown(days = 90) {
   const db = await getDb();
   return db
     .select({ genre: sql<string>`coalesce(${books.genre}, 'Other')`, loans: sql<number>`count(*)::int` })
     .from(loans)
     .innerJoin(books, eq(books.id, loans.bookId))
-    .where(and(eq(loans.libraryId, libraryId), gte(loans.borrowedAt, new Date(Date.now() - days * DAY))))
+    .where(gte(loans.borrowedAt, new Date(Date.now() - days * DAY)))
     .groupBy(sql`1`)
     .orderBy(desc(sql`2`))
     .limit(7);
 }
 
-export async function getTopBooks(libraryId: string, limit = 5, days = 90) {
+export async function getTopBooks(limit = 5, days = 90) {
   const db = await getDb();
   return db
     .select({ id: books.id, title: books.title, author: books.author, coverUrl: books.coverUrl, loans: sql<number>`count(*)::int` })
     .from(loans)
     .innerJoin(books, eq(books.id, loans.bookId))
-    .where(and(eq(loans.libraryId, libraryId), gte(loans.borrowedAt, new Date(Date.now() - days * DAY))))
+    .where(gte(loans.borrowedAt, new Date(Date.now() - days * DAY)))
     .groupBy(books.id)
     .orderBy(desc(sql`count(*)`))
     .limit(limit);
 }
 
-export async function getOverdueLoans(libraryId: string, limit = 6) {
+export async function getOverdueLoans(limit = 6) {
   const db = await getDb();
   return db.query.loans.findMany({
-    where: and(eq(loans.libraryId, libraryId), isNull(loans.returnedAt), lt(loans.dueAt, new Date())),
+    where: and(isNull(loans.returnedAt), lt(loans.dueAt, new Date())),
     with: { book: { columns: { id: true, title: true } }, user: { columns: { name: true, email: true } } },
     orderBy: loans.dueAt,
     limit,
   });
 }
 
-export async function getRecentActivity(libraryId: string, limit = 8) {
+export async function getRecentActivity(limit = 8) {
   const db = await getDb();
   return db.query.activity.findMany({
-    where: eq(activity.libraryId, libraryId),
     orderBy: desc(activity.createdAt),
     limit,
     with: { actor: { columns: { name: true } } },
@@ -116,13 +111,13 @@ export const REPORT_RANGES = [30, 90, 365] as const;
 export type ReportRange = (typeof REPORT_RANGES)[number];
 
 /** Everything on the reports page for one library and period. */
-export async function getReport(libraryId: string, days: ReportRange) {
+export async function getReport(days: ReportRange) {
   const db = await getDb();
   const since = new Date(Date.now() - days * DAY);
   const bucket = days > 90 ? "month" : "week";
   // Raw SQL fragments get no column type, so dates go in as ISO strings (postgres.js can't send a Date there).
   const sinceTs = sql`${since.toISOString()}::timestamptz`;
-  const inRange = and(eq(loans.libraryId, libraryId), gte(loans.borrowedAt, since));
+  const inRange = gte(loans.borrowedAt, since);
 
   const [[circ], [returned], [money], [joined], series, fineSeries, genres, topBooks, topMembers, collection] = await Promise.all([
     db
@@ -136,7 +131,7 @@ export async function getReport(libraryId: string, days: ReportRange) {
         avgDays: sql<number | null>`round(avg(extract(epoch from (${loans.returnedAt} - ${loans.borrowedAt})) / 86400)::numeric, 1)::float`,
       })
       .from(loans)
-      .where(and(eq(loans.libraryId, libraryId), gte(loans.returnedAt, since))),
+      .where(gte(loans.returnedAt, since)),
     db
       .select({
         charged: sql<number>`coalesce(sum(${fines.amountCents}) filter (where ${fines.createdAt} >= ${sinceTs}), 0)::int`,
@@ -144,12 +139,11 @@ export async function getReport(libraryId: string, days: ReportRange) {
         waived: sql<number>`coalesce(sum(${fines.amountCents}) filter (where ${fines.status} = 'waived' and ${fines.resolvedAt} >= ${sinceTs}), 0)::int`,
         outstanding: sql<number>`coalesce(sum(${fines.amountCents}) filter (where ${fines.status} = 'open'), 0)::int`,
       })
-      .from(fines)
-      .where(eq(fines.libraryId, libraryId)),
+      .from(fines),
     db
       .select({ n: sql<number>`count(*)::int` })
-      .from(memberships)
-      .where(and(eq(memberships.libraryId, libraryId), gte(memberships.createdAt, since))),
+      .from(users)
+      .where(and(sql`${users.role} is not null`, gte(users.createdAt, since))),
     db
       .select({
         period: sql<string>`to_char(date_trunc(${bucket}, ${loans.borrowedAt}), 'YYYY-MM-DD')`,
@@ -166,7 +160,7 @@ export async function getReport(libraryId: string, days: ReportRange) {
         cents: sql<number>`sum(${fines.amountCents})::int`,
       })
       .from(fines)
-      .where(and(eq(fines.libraryId, libraryId), gte(fines.createdAt, since)))
+      .where(gte(fines.createdAt, since))
       .groupBy(sql`1`),
     db
       .select({ genre: sql<string>`coalesce(${books.genre}, 'Other')`, loans: sql<number>`count(*)::int` })
@@ -196,7 +190,6 @@ export async function getReport(libraryId: string, days: ReportRange) {
       .select({ status: copies.status, condition: copies.condition, n: sql<number>`count(*)::int` })
       .from(copies)
       .innerJoin(books, eq(books.id, copies.bookId))
-      .where(eq(books.libraryId, libraryId))
       .groupBy(copies.status, copies.condition),
   ]);
 
@@ -251,7 +244,7 @@ export async function getReport(libraryId: string, days: ReportRange) {
 }
 
 /** Every loan started in the period, for CSV export. */
-export async function getLoanRows(libraryId: string, days: ReportRange) {
+export async function getLoanRows(days: ReportRange) {
   const db = await getDb();
   return db
     .select({
@@ -269,11 +262,11 @@ export async function getLoanRows(libraryId: string, days: ReportRange) {
     .innerJoin(books, eq(books.id, loans.bookId))
     .innerJoin(copies, eq(copies.id, loans.copyId))
     .innerJoin(users, eq(users.id, loans.userId))
-    .where(and(eq(loans.libraryId, libraryId), gte(loans.borrowedAt, new Date(Date.now() - days * DAY))))
+    .where(gte(loans.borrowedAt, new Date(Date.now() - days * DAY)))
     .orderBy(loans.borrowedAt);
 }
 
-export async function getFineRows(libraryId: string, days: ReportRange) {
+export async function getFineRows(days: ReportRange) {
   const db = await getDb();
   return db
     .select({
@@ -288,6 +281,6 @@ export async function getFineRows(libraryId: string, days: ReportRange) {
     })
     .from(fines)
     .innerJoin(users, eq(users.id, fines.userId))
-    .where(and(eq(fines.libraryId, libraryId), gte(fines.createdAt, new Date(Date.now() - days * DAY))))
+    .where(gte(fines.createdAt, new Date(Date.now() - days * DAY)))
     .orderBy(fines.createdAt);
 }

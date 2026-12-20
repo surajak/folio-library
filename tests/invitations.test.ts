@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, makeLibrary, makeUser } from "./helpers/db";
-import { memberships, users } from "@/lib/db/schema";
+import { users } from "@/lib/db/schema";
 import { claimInvitations, createInvitation, grantFirstAdmin, listInvitations, normalizeEmail, revokeInvitation } from "@/lib/invitations";
 
 // Each test boots and migrates its own in-memory Postgres; allow for load in the full suite.
@@ -24,18 +24,17 @@ describe("invitations", () => {
     const reader = await makeUser(db, lib.id, "member");
     await expect(createInvitation(db, { libraryId: lib.id, email: reader.email, role: "admin", createdBy: admin.id })).rejects.toThrow();
   }, TIMEOUT);
-  it("claims all invitations for an email with their own roles", async () => {
+  it("stores the invited role on the user when claimed", async () => {
     const db = await createTestDb();
-    const a = await makeLibrary(db); const b = await makeLibrary(db);
-    const admin = await makeUser(db, a.id, "admin");
-    await createInvitation(db, { libraryId: a.id, email: "r@example.com", role: "librarian", createdBy: admin.id });
-    await createInvitation(db, { libraryId: b.id, email: "r@example.com", role: "member", createdBy: admin.id });
+    const lib = await makeLibrary(db);
+    const admin = await makeUser(db, lib.id, "admin");
+    await createInvitation(db, { libraryId: lib.id, email: "r@example.com", role: "librarian", createdBy: admin.id });
     const [reader] = await db.insert(users).values({ email: "r@example.com" }).returning();
+
     const claimed = await claimInvitations(db, reader.email);
-    expect(claimed).toEqual(expect.arrayContaining([
-      { libraryId: a.id, role: "librarian" }, { libraryId: b.id, role: "member" },
-    ]));
-    expect((await db.select().from(memberships).where(eq(memberships.userId, reader.id)))).toHaveLength(2);
+
+    expect(claimed).toEqual([{ libraryId: lib.id, role: "librarian" }]);
+    expect((await db.select({ role: users.role }).from(users).where(eq(users.id, reader.id)))[0]?.role).toBe("librarian");
   }, TIMEOUT);
   it("does not claim an expired invite", async () => {
     const db = await createTestDb();
@@ -66,6 +65,6 @@ describe("invitations", () => {
       grantFirstAdmin(db, lib.id, two.id, two.email),
     ]);
     expect(results.filter(Boolean)).toHaveLength(1);
-    expect((await db.select().from(memberships).where(eq(memberships.role, "admin")))).toHaveLength(1);
+    expect((await db.select().from(users).where(eq(users.role, "admin"))).length).toBe(1);
   }, TIMEOUT);
 });

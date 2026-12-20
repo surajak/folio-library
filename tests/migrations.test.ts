@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { seedLegacyTenantData } from "./helpers/single-library";
 
 // Runs the real SQL migration files in order over data in the original (single-library)
 // shape, to prove the multi-library migration is safe on a database that already has data.
@@ -40,7 +39,7 @@ describe("migrations", () => {
 
     const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
     expect(await one(`select name, code from libraries`)).toEqual([{ name: "Folio Central Library", code: "CEN" }]);
-    expect(await one(`select u.name, m.role from memberships m join users u on u.id = m.user_id order by u.name`)).toEqual([
+    expect(await one(`select name, role from users order by name`)).toEqual([
       { name: "Ada", role: "admin" },
       { name: "Ben", role: "member" },
       { name: "Cy", role: "member" },
@@ -59,19 +58,6 @@ describe("migrations", () => {
     // The old columns are gone.
     const cols = await one<{ column_name: string }>(`select column_name from information_schema.columns where table_name in ('users', 'books')`);
     expect(cols.map((c) => c.column_name)).not.toContain("total_copies");
-    await db.close();
-  });
-
-  it("backfills users.role from memberships", async () => {
-    const db = new PGlite();
-    for (const file of files.filter((file) => file !== "0006_single_library.sql")) await run(db, file);
-    await seedLegacyTenantData(db);
-    for (const file of files.filter((file) => file === "0006_single_library.sql")) await run(db, file);
-    const roles = await (await db.query<{ email: string; role: string | null }>(
-      `select u.email, u.role from users u order by u.email`)).rows;
-    expect(roles.find((r) => r.email === "admin@test.local")?.role).toBe("admin");
-    expect(roles.find((r) => r.email === "reader@test.local")?.role).toBe("member");
-    expect(roles.find((r) => r.email === "unlinked@test.local")?.role).toBeNull();
     await db.close();
   });
 

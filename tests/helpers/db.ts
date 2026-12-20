@@ -49,13 +49,12 @@ export async function makeLibrary(db: DB, rules: Partial<typeof schema.libraries
   return lib;
 }
 
-export async function makeUser(db: DB, libraryId: string, role: schema.Role = "member", name?: string) {
+export async function makeUser(db: DB, _libraryId: string, role: schema.Role = "member", name?: string) {
   counter++;
   const [user] = await db
     .insert(schema.users)
-    .values({ email: `user${counter}@test.local`, name: name ?? `User ${counter}` })
+    .values({ email: `user${counter}@test.local`, name: name ?? `User ${counter}`, role })
     .returning();
-  await db.insert(schema.memberships).values({ libraryId, userId: user.id, role });
   return user;
 }
 

@@ -70,10 +70,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       {staff && <StaffSection user={user} />}
       {!staff && (
         <Suspense fallback={<RecommendationsSkeleton />}>
-          <Recommendations userId={user.id} libraryId={user.library.id} />
+          <Recommendations userId={user.id} />
         </Suspense>
       )}
-      <Discover libraryId={user.library.id} />
+      <Discover />
     </div>
   );
 }
@@ -84,10 +84,10 @@ async function MemberSection({ user }: { user: CurrentUser }) {
   const lib = user.library;
   const { t, rich, money, date, relative } = await getI18n();
   const [myLoans, myHolds, [{ read }], owed] = await Promise.all([
-    db.query.loans.findMany({ where: and(eq(loans.libraryId, lib.id), eq(loans.userId, user.id), isNull(loans.returnedAt)), with: { book: true }, orderBy: asc(loans.dueAt) }),
-    db.query.holds.findMany({ where: and(eq(holds.libraryId, lib.id), eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])), with: { book: true } }),
-    db.select({ read: sql<number>`count(distinct ${loans.bookId})::int` }).from(loans).where(and(eq(loans.libraryId, lib.id), eq(loans.userId, user.id))),
-    getBalance(db, lib.id, user.id),
+    db.query.loans.findMany({ where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)), with: { book: true }, orderBy: asc(loans.dueAt) }),
+    db.query.holds.findMany({ where: and(eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])), with: { book: true } }),
+    db.select({ read: sql<number>`count(distinct ${loans.bookId})::int` }).from(loans).where(eq(loans.userId, user.id)),
+    getBalance(db, user.id),
   ]);
   const blocked = lib.blockAtCents > 0 && owed >= lib.blockAtCents;
   const ready = myHolds.filter((h) => h.status === "ready");
@@ -193,16 +193,15 @@ async function MemberSection({ user }: { user: CurrentUser }) {
 }
 
 async function StaffSection({ user }: { user: CurrentUser }) {
-  const id = user.library.id;
   const i18n = await getI18n();
   const { t, money, relative } = i18n;
   const [stats, weekly, genres, top, overdue, recent] = await Promise.all([
-    getLibraryStats(id),
-    getWeeklyLoans(id, 12),
-    getGenreBreakdown(id),
-    getTopBooks(id, 5),
-    getOverdueLoans(id, 6),
-    getRecentActivity(id, 8),
+    getLibraryStats(),
+    getWeeklyLoans(12),
+    getGenreBreakdown(),
+    getTopBooks(5),
+    getOverdueLoans(6),
+    getRecentActivity(8),
   ]);
 
   return (
@@ -319,9 +318,9 @@ async function StaffSection({ user }: { user: CurrentUser }) {
   );
 }
 
-async function Discover({ libraryId }: { libraryId: string }) {
+async function Discover() {
   const { t } = await getI18n();
-  const [newest, popular] = await Promise.all([searchBooks({ libraryId, sort: "newest", limit: 5 }), searchBooks({ libraryId, sort: "rating", limit: 5 })]);
+  const [newest, popular] = await Promise.all([searchBooks({ sort: "newest", limit: 5 }), searchBooks({ sort: "rating", limit: 5 })]);
   return (
     <div className="space-y-10">
       <section className="space-y-4">

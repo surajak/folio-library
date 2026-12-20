@@ -12,18 +12,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const db = await getDb();
   const i18n = await getI18n();
   const staff = can(user.role, "loans:manage");
-  const lib = user.library.id;
-
   // Little red counters in the sidebar: overdue loans (staff) or your own overdue + ready holds.
   const [[overdue], [ready], recent, [{ unread }]] = await Promise.all([
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(loans)
-      .where(and(eq(loans.libraryId, lib), isNull(loans.returnedAt), lt(loans.dueAt, new Date()), staff ? undefined : eq(loans.userId, user.id))),
+      .where(and(isNull(loans.returnedAt), lt(loans.dueAt, new Date()), staff ? undefined : eq(loans.userId, user.id))),
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(holds)
-      .where(and(eq(holds.libraryId, lib), eq(holds.status, "ready"), eq(holds.userId, user.id))),
+      .where(and(eq(holds.status, "ready"), eq(holds.userId, user.id))),
     db
       .select({ n: notifications, library: libraries.name })
       .from(notifications)

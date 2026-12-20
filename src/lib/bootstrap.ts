@@ -1,8 +1,8 @@
 // Production bootstrap: creates the one initial library at deploy time and recovers a
 // lost first-admin grant. Consumed by scripts/db-setup.ts and scripts/admin-grant.ts.
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { libraries, memberships, users, type Library } from "@/lib/db/schema";
+import { libraries, users, type Library } from "@/lib/db/schema";
 import { grantFirstAdmin, normalizeEmail } from "@/lib/invitations";
 import { getLibrarySettings } from "@/lib/settings";
 
@@ -41,8 +41,8 @@ export async function recoverFirstAdmin(db: DB, email: string, configEmail: stri
   }
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)::int` })
-    .from(memberships)
-    .where(and(eq(memberships.libraryId, lib.id), eq(memberships.role, "admin")));
+    .from(users)
+    .where(eq(users.role, "admin"));
   if (count > 0) {
     throw new Error(`The default library "${lib.name}" already has an admin; change roles through the Members control`);
   }

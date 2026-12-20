@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "./helpers/db";
-import { invitations, memberships, users } from "@/lib/db/schema";
+import { invitations, users } from "@/lib/db/schema";
 import { createInvitation } from "@/lib/invitations";
 import { resolveSignInUser } from "@/lib/sign-in-user";
 import { makeLibrary, makeUser } from "./helpers/db";
@@ -20,7 +20,6 @@ describe("resolveSignInUser", () => {
 
     expect(id).toBeNull();
     expect(await db.select().from(users)).toHaveLength(0);
-    expect(await db.select().from(memberships)).toHaveLength(0);
   }, TIMEOUT);
   it("does not resolve a user whose invitation has expired", async () => {
     const db = await createTestDb();
@@ -37,7 +36,7 @@ describe("resolveSignInUser", () => {
 
     expect(await resolveSignInUser(db, { email: invitee.email })).toBeNull();
     expect(await db.select().from(users).where(eq(users.email, invitee.email))).toHaveLength(1);
-    expect(await db.select().from(memberships).where(eq(memberships.userId, invitee.id))).toHaveLength(0);
+    expect((await db.select({ role: users.role }).from(users).where(eq(users.id, invitee.id)))[0]?.role).toBeNull();
   }, TIMEOUT);
   it("creates one non-demo user row for a bootstrap-eligible email", async () => {
     const db = await createTestDb();

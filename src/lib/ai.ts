@@ -8,11 +8,13 @@ export function aiEnabled() {
   return process.env.AI_ENABLED !== "false";
 }
 
-import type { Library } from "@/lib/db/schema";
+import { getDb } from "@/lib/db/client";
+import { getLibrarySettings } from "@/lib/settings";
 import { formatMoney } from "@/lib/money";
 
-export function librarianSystemPrompt(ctx: { catalogue: string; history: string; today: string; library: Library; language: string }) {
-  const l = ctx.library;
+export async function librarianSystemPrompt(ctx: { catalogue: string; history: string; today: string; language: string }) {
+  const l = await getLibrarySettings(await getDb());
+  if (!l) throw new Error("Library settings are not configured");
   const fines = l.finePerDayCents
     ? `late returns cost ${formatMoney(l.finePerDayCents, l.currency)} a day${l.fineGraceDays ? ` after a ${l.fineGraceDays}-day grace period` : ""}${l.maxFineCents ? ` (at most ${formatMoney(l.maxFineCents, l.currency)} per book)` : ""}, and a lost book costs ${formatMoney(l.lostItemFeeCents, l.currency)}`
     : "there are no late fees";

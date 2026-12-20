@@ -2,7 +2,7 @@
 // CLI scripts (scripts/db-setup.ts, scripts/admin-grant.ts), where the marker throws under tsx.
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { activity, invitations, libraries, memberships, users, type Invitation, type Role } from "@/lib/db/schema";
+import { activity, invitations, libraries, users, type Invitation, type Role } from "@/lib/db/schema";
 import { activityText, keyParam } from "@/i18n/stored";
 import type { MessageKey } from "@/i18n/translate";
 import { AppError } from "@/lib/errors";
@@ -53,10 +53,9 @@ export async function createInvitation(
   const email = normalizeEmail(input.email);
   return db.transaction(async (tx) => {
     const [alreadyMember] = await tx
-      .select({ id: memberships.id })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(and(eq(memberships.libraryId, input.libraryId), eq(users.email, email)))
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), sql`${users.role} is not null`))
       .limit(1);
     if (alreadyMember) throw inviteError("errors.inviteExists");
 
@@ -139,7 +138,7 @@ export async function listInvitations(db: DB, libraryId: string): Promise<Invita
 export async function claimInvitations(db: DB, email: string): Promise<Array<{ libraryId: string; role: Role }>> {
   const normalized = normalizeEmail(email);
   return db.transaction(async (tx) => {
-    const [user] = await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.email, normalized)).limit(1);
+    const [user] = await tx.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.email, normalized)).limit(1);
     if (!user) return [];
 
     const rows = await tx
@@ -169,22 +168,16 @@ export async function claimInvitations(db: DB, email: string): Promise<Array<{ l
         .returning({ role: invitations.role });
       if (!consumed) continue;
 
-      const [existing] = await tx
-        .select({ id: memberships.id })
-        .from(memberships)
-        .where(and(eq(memberships.libraryId, invite.libraryId), eq(memberships.userId, user.id)))
-        .limit(1);
-      if (!existing) {
-        await tx.insert(memberships).values({ libraryId: invite.libraryId, userId: user.id, role: consumed.role });
-      }
+      const role = user.role ?? consumed.role;
+      if (user.role === null) await tx.update(users).set({ role }).where(eq(users.id, user.id));
       await tx.insert(activity).values({
         libraryId: invite.libraryId,
         actorId: user.id,
         subjectUserId: user.id,
         action: "user.inviteClaim",
-        ...audit("activity.userInviteClaim", auditParams(user.name ?? normalized, normalized, consumed.role, lib.name)),
+        ...audit("activity.userInviteClaim", auditParams(user.name ?? normalized, normalized, role, lib.name)),
       });
-      claimed.push({ libraryId: invite.libraryId, role: consumed.role });
+      claimed.push({ libraryId: invite.libraryId, role });
     }
     return claimed;
   });
@@ -198,22 +191,13 @@ export async function grantFirstAdmin(db: DB, libraryId: string, userId: string,
 
     const [{ count }] = await tx
       .select({ count: sql<number>`count(*)::int` })
-      .from(memberships)
-      .where(and(eq(memberships.libraryId, libraryId), eq(memberships.role, "admin")));
+      .from(users)
+      .where(eq(users.role, "admin"));
     if (count > 0) return false;
 
     const normalized = normalizeEmail(email);
-    // A recovery/bootstrap address may already be a plain member: promote, never duplicate.
-    const [existing] = await tx
-      .select({ id: memberships.id, role: memberships.role })
-      .from(memberships)
-      .where(and(eq(memberships.libraryId, libraryId), eq(memberships.userId, userId)))
-      .limit(1);
-    if (existing) {
-      if (existing.role !== "admin") await tx.update(memberships).set({ role: "admin" }).where(eq(memberships.id, existing.id));
-    } else {
-      await tx.insert(memberships).values({ libraryId, userId, role: "admin" });
-    }
+    // A recovery/bootstrap address may already have a lower role: promote it in place.
+    await tx.update(users).set({ role: "admin" }).where(eq(users.id, userId));
     // Bootstrap wins over invitations: burn this email's active invites, grant no invite roles.
     await tx
       .update(invitations)
@@ -244,8 +228,8 @@ export async function completeSignIn(
     if (lib) {
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)::int` })
-        .from(memberships)
-        .where(and(eq(memberships.libraryId, lib.id), eq(memberships.role, "admin")));
+        .from(users)
+        .where(eq(users.role, "admin"));
       if (count === 0 && (await grantFirstAdmin(db, lib.id, input.userId, email))) return;
     }
   }

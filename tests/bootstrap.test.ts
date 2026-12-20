@@ -21,7 +21,6 @@ describe("production bootstrap", () => {
     expect(lib?.loanDays).toBe(14);
     expect(await rows(db, sql`select count(*)::int as n from libraries`)).toEqual([{ n: 1 }]);
     expect(await rows(db, sql`select count(*)::int as n from users`)).toEqual([{ n: 0 }]);
-    expect(await rows(db, sql`select count(*)::int as n from memberships`)).toEqual([{ n: 0 }]);
     expect(await rows(db, sql`select count(*)::int as n from books`)).toEqual([{ n: 0 }]);
     expect(await rows(db, sql`select count(*)::int as n from loans`)).toEqual([{ n: 0 }]);
   }, TIMEOUT);

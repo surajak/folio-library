@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, eq, like, sql } from "drizzle-orm";
+import { desc, like, sql } from "drizzle-orm";
 import { isToday, isYesterday } from "date-fns";
 import { Archive, BellRing, BookCheck, BookCopy, BookPlus, BookUp, Building2, HandCoins, Pencil, Receipt, RefreshCw, SearchX, Settings, ShieldCheck, Trash2, Upload, UserPlus, XCircle, type LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/books/bits";
@@ -58,7 +58,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
   const db = await getDb();
   const i18n = await getI18n();
   const { t, date } = i18n;
-  const where = and(eq(activity.libraryId, user.library.id), type ? like(activity.action, `${type}.%`) : undefined);
+  const where = type ? like(activity.action, `${type}.%`) : undefined;
   const [rows, [{ total }]] = await Promise.all([
     db.query.activity.findMany({ where, orderBy: desc(activity.createdAt), limit: PAGE, offset: (page - 1) * PAGE }),
     db.select({ total: sql<number>`count(*)::int` }).from(activity).where(where),

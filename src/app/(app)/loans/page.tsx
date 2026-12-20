@@ -51,23 +51,23 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
 
   const [myLoans, myHolds, myHistory, myFines] = await Promise.all([
     db.query.loans.findMany({
-      where: and(eq(loans.libraryId, lib.id), eq(loans.userId, user.id), isNull(loans.returnedAt)),
+      where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)),
       with: { book: true, copy: { columns: { barcode: true } } },
       orderBy: asc(loans.dueAt),
     }),
     db.query.holds.findMany({
-      where: and(eq(holds.libraryId, lib.id), eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])),
+      where: and(eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])),
       with: { book: true },
       orderBy: asc(holds.createdAt),
     }),
     db.query.loans.findMany({
-      where: and(eq(loans.libraryId, lib.id), eq(loans.userId, user.id), isNotNull(loans.returnedAt)),
+      where: and(eq(loans.userId, user.id), isNotNull(loans.returnedAt)),
       with: { book: true },
       orderBy: desc(loans.returnedAt),
       limit: 12,
     }),
     db.query.fines.findMany({
-      where: and(eq(fines.libraryId, lib.id), eq(fines.userId, user.id)),
+      where: eq(fines.userId, user.id),
       with: { loan: { with: { book: { columns: { title: true } } } } },
       orderBy: [sql`case when ${fines.status} = 'open' then 0 else 1 end`, desc(fines.createdAt)],
       limit: 10,
@@ -94,12 +94,12 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   if (view === "desk") {
     const [active, queue] = await Promise.all([
       db.query.loans.findMany({
-        where: and(eq(loans.libraryId, lib.id), isNull(loans.returnedAt), overdueOnly ? lt(loans.dueAt, new Date()) : undefined),
+        where: and(isNull(loans.returnedAt), overdueOnly ? lt(loans.dueAt, new Date()) : undefined),
         with: { book: true, user: true, copy: { columns: { barcode: true } } },
         orderBy: asc(loans.dueAt),
       }),
       db.query.holds.findMany({
-        where: and(eq(holds.libraryId, lib.id), inArray(holds.status, ["waiting", "ready"])),
+        where: inArray(holds.status, ["waiting", "ready"]),
         with: { book: true, user: true },
         orderBy: asc(holds.createdAt),
       }),

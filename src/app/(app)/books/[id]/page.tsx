@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInCalendarDays } from "date-fns";
 import { ArrowLeft, CalendarClock, Hash, Languages, MapPin, Pencil, BookText, Building2, Users } from "lucide-react";
-import { asc, eq } from "drizzle-orm";
+import { asc, isNotNull } from "drizzle-orm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { BookCover } from "@/components/book-cover";
 import { AvailabilityBadge, Stars } from "@/components/books/bits";
 import { BookGrid } from "@/components/books/book-views";
 import { getDb } from "@/lib/db/client";
-import { memberships, users } from "@/lib/db/schema";
+import { users } from "@/lib/db/schema";
 import { getBook, getSimilarBooks } from "@/lib/library";
 import { can } from "@/lib/permissions";
 import { getCurrentUser, requireUser } from "@/lib/session";
@@ -24,14 +24,14 @@ import type { MessageKey } from "@/i18n";
 
 export async function generateMetadata({ params }: PageProps<"/books/[id]">) {
   const user = await getCurrentUser();
-  const data = user ? await getBook(user.library.id, (await params).id) : null;
+  const data = user ? await getBook((await params).id) : null;
   return { title: data?.book.title ?? (await getI18n()).t("bookPage.book") };
 }
 
 export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const { id } = await params;
   const user = await requireUser();
-  const data = await getBook(user.library.id, id);
+  const data = await getBook(id);
   if (!data) notFound();
   const { t, date, relative, money } = await getI18n();
   const { book, activeLoans, queue, reviews, history, copies } = data;
@@ -51,9 +51,8 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
       ? getDb().then((db) =>
           db
             .select({ id: users.id, name: users.name, email: users.email })
-            .from(memberships)
-            .innerJoin(users, eq(users.id, memberships.userId))
-            .where(eq(memberships.libraryId, lib.id))
+            .from(users)
+            .where(isNotNull(users.role))
             .orderBy(asc(users.name)),
         )
       : Promise.resolve([]),
