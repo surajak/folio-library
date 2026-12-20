@@ -39,7 +39,7 @@ export async function getPublicBook(id: string) {
   const book = withAvailability(row);
 
   const [[library], [{ nextDue }], recentReviews, similar] = await Promise.all([
-    db.select(libraryColumns).from(libraries).where(eq(libraries.id, book.libraryId)),
+    db.select(libraryColumns).from(libraries).limit(1),
     db
       .select({ nextDue: min(loans.dueAt) })
       .from(loans)

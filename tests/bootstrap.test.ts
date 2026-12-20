@@ -18,6 +18,7 @@ describe("production bootstrap", () => {
     const db = await createTestDb();
     const lib = await ensureInitialLibrary(db, { libraryName: "Main Library", libraryCode: "MAIN" });
     expect(lib).toMatchObject({ name: "Main Library", code: "MAIN", slug: "main-library" });
+    expect(await rows(db, sql`select name, code from libraries`)).toEqual([{ name: "Main Library", code: "MAIN" }]);
     expect(lib?.loanDays).toBe(14);
     expect(await rows(db, sql`select count(*)::int as n from libraries`)).toEqual([{ n: 1 }]);
     expect(await rows(db, sql`select count(*)::int as n from users`)).toEqual([{ n: 0 }]);

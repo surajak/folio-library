@@ -25,7 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     db
       .select({ n: notifications, library: libraries.name })
       .from(notifications)
-      .innerJoin(libraries, eq(libraries.id, notifications.libraryId))
+      .innerJoin(libraries, sql`true`)
       .where(eq(notifications.userId, user.id))
       .orderBy(sql`${notifications.readAt} is not null`, desc(notifications.createdAt))
       .limit(15),
@@ -48,7 +48,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           body: renderStored(i18n, n.i18n?.body, n.body),
           href: n.href,
           library,
-          libraryId: n.libraryId,
           read: Boolean(n.readAt),
           createdAt: n.createdAt.toISOString(),
         })),

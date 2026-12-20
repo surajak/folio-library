@@ -63,7 +63,6 @@ export async function setUserRole(userId: string, role: string) {
     const person = await db.query.users.findFirst({ where: eq(users.id, userId) });
     const who = person?.name ?? person?.email ?? "Member";
     await db.insert(activity).values({
-      libraryId: admin.library.id,
       actorId: admin.id,
       action: "user.role",
       subjectUserId: userId,

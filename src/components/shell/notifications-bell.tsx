@@ -16,7 +16,6 @@ export type NotificationItem = {
   body: string;
   href: string | null;
   library: string;
-  libraryId: string;
   read: boolean;
   createdAt: string;
 };

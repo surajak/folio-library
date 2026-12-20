@@ -79,9 +79,6 @@ export const invitations = pgTable(
   "invitations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     role: roleEnum("role").notNull().default("member"),
     status: invitationStatus("status").notNull().default("active"),
@@ -95,8 +92,8 @@ export const invitations = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("invitations_active_library_email_idx")
-      .on(t.libraryId, t.email)
+    uniqueIndex("invitations_active_email_idx")
+      .on(t.email)
       .where(sql`${t.status} = 'active'`),
     index("invitations_email_idx").on(t.email),
   ],
@@ -106,9 +103,6 @@ export const books = pgTable(
   "books",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     author: text("author").notNull(),
     isbn: text("isbn"),
@@ -127,7 +121,7 @@ export const books = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index("books_library_idx").on(t.libraryId),
+
     index("books_title_idx").on(t.title),
     index("books_author_idx").on(t.author),
   ],
@@ -155,9 +149,6 @@ export const loans = pgTable(
   "loans",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
@@ -174,7 +165,7 @@ export const loans = pgTable(
     renewals: integer("renewals").notNull().default(0),
   },
   (t) => [
-    index("loans_library_idx").on(t.libraryId),
+
     index("loans_book_idx").on(t.bookId),
     index("loans_copy_idx").on(t.copyId),
     index("loans_user_idx").on(t.userId),
@@ -186,9 +177,6 @@ export const holds = pgTable(
   "holds",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
@@ -200,16 +188,13 @@ export const holds = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("holds_book_idx").on(t.bookId, t.status), index("holds_library_idx").on(t.libraryId)],
+  (t) => [index("holds_book_idx").on(t.bookId, t.status)],
 );
 
 export const fines = pgTable(
   "fines",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -222,7 +207,7 @@ export const fines = pgTable(
     resolvedById: uuid("resolved_by_id").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [index("fines_library_status_idx").on(t.libraryId, t.status), index("fines_user_idx").on(t.userId)],
+  (t) => [index("fines_user_idx").on(t.userId)],
 );
 
 export const notifications = pgTable(
@@ -232,9 +217,6 @@ export const notifications = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     kind: notificationKindEnum("kind").notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
@@ -271,9 +253,6 @@ export const activity = pgTable(
   "activity",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
     action: text("action").notNull(),
     bookId: uuid("book_id").references(() => books.id, { onDelete: "set null" }),
@@ -283,7 +262,7 @@ export const activity = pgTable(
     i18n: jsonb("i18n").$type<StoredText>(),
     ...timestamps,
   },
-  (t) => [index("activity_created_idx").on(t.createdAt), index("activity_library_idx").on(t.libraryId)],
+  (t) => [index("activity_created_idx").on(t.createdAt)],
 );
 
 export const librariesRelations = relations(libraries, ({ many }) => ({
@@ -297,8 +276,7 @@ export const usersRelations = relations(users, ({ many }) => ({
   fines: many(fines),
 }));
 
-export const booksRelations = relations(books, ({ one, many }) => ({
-  library: one(libraries, { fields: [books.libraryId], references: [libraries.id] }),
+export const booksRelations = relations(books, ({ many }) => ({
   copies: many(copies),
   loans: many(loans),
   holds: many(holds),

@@ -34,7 +34,6 @@ export async function updateLibrarySettings(input: z.input<typeof librarySetting
       })
       .where(eq(libraries.id, user.library.id));
     await db.insert(activity).values({
-      libraryId: user.library.id,
       actorId: user.id,
       action: "library.settings",
       ...activityText("activity.librarySettings", { member: user.name, days: d.loanDays, books: d.maxLoans, renewals: d.maxRenewals }),

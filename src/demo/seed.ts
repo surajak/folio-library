@@ -55,7 +55,6 @@ export async function seedDemo(db: DB): Promise<void> {
   const bookRows = SEED_BOOKS.map((book, index) => {
     const m = META[book.title] ?? {};
     return {
-      libraryId: library.id,
       title: book.title,
       author: book.author,
       genre: book.genre,
@@ -103,7 +102,6 @@ export async function seedDemo(db: DB): Promise<void> {
     const borrowedAt = new Date(now - (25 + Math.floor(rand() * 120)) * DAY);
     const keptDays = rand() < 0.16 ? 15 + Math.floor(rand() * 9) : 2 + Math.floor(rand() * 12);
     loansRows.push({
-      libraryId: library.id,
       bookId: book.id,
       copyId: available[idx % available.length].id,
       userId: user(memberEmails[Math.floor(rand() * memberEmails.length)]).id,
@@ -128,7 +126,7 @@ export async function seedDemo(db: DB): Promise<void> {
     taken.set(book.id, i + 1);
     if (!available[i]) continue;
     const borrowedAt = new Date(now - daysAgo * DAY);
-    loansRows.push({ libraryId: library.id, bookId: book.id, copyId: available[i].id, userId: user(email).id, issuedById: user("librarian@example.com").id, borrowedAt, dueAt: new Date(borrowedAt.getTime() + 14 * DAY), returnedAt: null });
+    loansRows.push({ bookId: book.id, copyId: available[i].id, userId: user(email).id, issuedById: user("librarian@example.com").id, borrowedAt, dueAt: new Date(borrowedAt.getTime() + 14 * DAY), returnedAt: null });
   }
   const insertedLoans = await db.insert(loans).values(loansRows).returning();
 
@@ -137,22 +135,22 @@ export async function seedDemo(db: DB): Promise<void> {
     if (!loan.returnedAt) continue;
     const amount = overdueFineCents(library, loan.dueAt, loan.returnedAt);
     if (!amount) continue;
-    fineRows.push({ libraryId: library.id, userId: loan.userId, loanId: loan.id, amountCents: amount, reason: "overdue", status: "paid", createdAt: loan.returnedAt, resolvedAt: new Date(loan.returnedAt.getTime() + 3 * DAY), resolvedById: user("librarian@example.com").id });
+    fineRows.push({ userId: loan.userId, loanId: loan.id, amountCents: amount, reason: "overdue", status: "paid", createdAt: loan.returnedAt, resolvedAt: new Date(loan.returnedAt.getTime() + 3 * DAY), resolvedById: user("librarian@example.com").id });
   }
   fineRows.push(
-    { libraryId: library.id, userId: user("priya@example.com").id, amountCents: 350, reason: "damaged", status: "open", note: "Coffee stain across several pages", createdAt: new Date(now - 6 * DAY) },
-    { libraryId: library.id, userId: user("priya@example.com").id, amountCents: 225, reason: "overdue", status: "open", createdAt: new Date(now - 12 * DAY) },
-    { libraryId: library.id, userId: user("member@example.com").id, amountCents: 150, reason: "overdue", status: "open", createdAt: new Date(now - 20 * DAY) },
+    { userId: user("priya@example.com").id, amountCents: 350, reason: "damaged", status: "open", note: "Coffee stain across several pages", createdAt: new Date(now - 6 * DAY) },
+    { userId: user("priya@example.com").id, amountCents: 225, reason: "overdue", status: "open", createdAt: new Date(now - 12 * DAY) },
+    { userId: user("member@example.com").id, amountCents: 150, reason: "overdue", status: "open", createdAt: new Date(now - 20 * DAY) },
   );
   await db.insert(fines).values(fineRows);
 
   const popular = insertedBooks.find((book) => book.title === "Project Hail Mary")!;
-  const [ready] = await db.insert(holds).values({ libraryId: library.id, bookId: popular.id, userId: user("maria@example.com").id, status: "ready", readyAt: new Date(now - DAY), expiresAt: new Date(now + 4 * DAY), createdAt: new Date(now - 9 * DAY) }).returning();
+  const [ready] = await db.insert(holds).values({ bookId: popular.id, userId: user("maria@example.com").id, status: "ready", readyAt: new Date(now - DAY), expiresAt: new Date(now + 4 * DAY), createdAt: new Date(now - 9 * DAY) }).returning();
   await db.insert(holds).values([
-    { libraryId: library.id, bookId: popular.id, userId: user("member@example.com").id, status: "waiting", createdAt: new Date(now - 3 * DAY) },
-    { libraryId: library.id, bookId: popular.id, userId: user("aisha@example.com").id, status: "waiting", createdAt: new Date(now - 2 * DAY) },
+    { bookId: popular.id, userId: user("member@example.com").id, status: "waiting", createdAt: new Date(now - 3 * DAY) },
+    { bookId: popular.id, userId: user("aisha@example.com").id, status: "waiting", createdAt: new Date(now - 2 * DAY) },
   ]);
-  await notify(db, { userId: ready.userId, libraryId: library.id, kind: "hold_ready", title: stored("notify.holdReady.title", { title: popular.title }), body: stored("notify.holdReady.body", { library: library.name, date: ready.expiresAt! }), href: `/books/${popular.id}`, createdAt: SEED_BASE_DATE, dedupeKey: `hold_ready:${ready.id}` });
+  await notify(db, { userId: ready.userId, kind: "hold_ready", title: stored("notify.holdReady.title", { title: popular.title }), body: stored("notify.holdReady.body", { library: library.name, date: ready.expiresAt! }), href: `/books/${popular.id}`, createdAt: SEED_BASE_DATE, dedupeKey: `hold_ready:${ready.id}` });
 
   const reviewLines = [
     "Couldn't put it down. Finished it in a weekend.", "Slow start, but the last third is fantastic.",
@@ -174,7 +172,7 @@ export async function seedDemo(db: DB): Promise<void> {
   const events: (typeof activity.$inferInsert)[] = [];
   const names = new Map(people.map((person) => [person.id, person.name ?? person.email]));
   for (const loan of insertedLoans) {
-    events.push({ libraryId: library.id, actorId: loan.issuedById ?? loan.userId, action: "loan.borrow", bookId: loan.bookId, subjectUserId: loan.userId, ...activityText("activity.borrowSimple", { member: names.get(loan.userId), title: insertedBooks.find((book) => book.id === loan.bookId)?.title ?? "Book" }), createdAt: loan.borrowedAt });
+    events.push({ actorId: loan.issuedById ?? loan.userId, action: "loan.borrow", bookId: loan.bookId, subjectUserId: loan.userId, ...activityText("activity.borrowSimple", { member: names.get(loan.userId), title: insertedBooks.find((book) => book.id === loan.bookId)?.title ?? "Book" }), createdAt: loan.borrowedAt });
   }
   await db.insert(activity).values(events);
   await generateReminders(db, new Date(now));

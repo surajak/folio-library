@@ -27,9 +27,8 @@ export async function createBook(input: BookInput) {
     const { copies: count, ...data } = bookInput.parse(input);
     const db = await getDb();
     const book = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(books).values({ ...data, libraryId: user.library.id, createdById: user.id }).returning();
+      const [created] = await tx.insert(books).values({ ...data, createdById: user.id }).returning();
       await tx.insert(activity).values({
-        libraryId: user.library.id,
         actorId: user.id,
         action: "book.create",
         bookId: created.id,
@@ -57,7 +56,6 @@ export async function updateBook(id: string, input: BookInput) {
       .where(eq(books.id, id))
       .returning();
     await db.insert(activity).values({
-      libraryId: user.library.id,
       actorId: user.id,
       action: "book.update",
       bookId: id,
@@ -78,7 +76,6 @@ export async function deleteBook(id: string) {
     if (out) throw new LibraryError("errors.deleteOnLoan");
     await db.delete(books).where(eq(books.id, id));
     await db.insert(activity).values({
-      libraryId: user.library.id,
       actorId: user.id,
       action: "book.delete",
       ...activityText("activity.bookDelete", { member: user.name, title: book.title }),
@@ -186,7 +183,7 @@ export async function importBooksCsv(csv: string) {
       const created = await tx
         .insert(books)
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        .values(valid.map(({ copies: _c, ...b }) => ({ ...b, libraryId: user.library.id, createdById: user.id })))
+        .values(valid.map(({ copies: _c, ...b }) => ({ ...b, createdById: user.id })))
         .returning({ id: books.id });
       let n = 0;
       for (const [i, b] of created.entries()) {
@@ -194,7 +191,6 @@ export async function importBooksCsv(csv: string) {
         n += valid[i].copies;
       }
       await tx.insert(activity).values({
-        libraryId: user.library.id,
         actorId: user.id,
         action: "book.import",
         ...activityText("activity.bookImport", { member: user.name, count: valid.length, copies: n }),

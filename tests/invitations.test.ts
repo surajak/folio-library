@@ -95,11 +95,9 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("does not downgrade an existing role when claimed", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
     const admin = await makeUser(db, "admin");
     const [reader] = await db.insert(users).values({ email: "existing@example.com", role: "admin" }).returning();
     await db.insert(invitations).values({
-      libraryId: lib.id,
       email: reader.email,
       role: "member",
       createdBy: admin.id,
@@ -111,11 +109,9 @@ describe("invitations", () => {
   }, TIMEOUT);
   it("keeps a role assigned after the initial read while claiming", async () => {
     const db = await createTestDb();
-    const lib = await makeLibrary(db);
     const admin = await makeUser(db, "admin");
     const [reader] = await db.insert(users).values({ email: "raced@example.com" }).returning();
     await db.insert(invitations).values({
-      libraryId: lib.id,
       email: reader.email,
       role: "member",
       createdBy: admin.id,

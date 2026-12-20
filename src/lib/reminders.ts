@@ -2,7 +2,7 @@
 // script can run the same job to give the demo realistic notifications.
 import { and, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { libraries, loans, notifications, users, type Notification } from "@/lib/db/schema";
+import { loans, notifications, users, type Notification } from "@/lib/db/schema";
 import { emailConfigured, isDeliverable, sendEmail } from "@/lib/email";
 import { daysLate, overdueFineCents } from "@/lib/money";
 import { english, stored, type StoredText } from "@/i18n/stored";
@@ -49,7 +49,6 @@ export async function generateReminders(db: DB, now = new Date()) {
     if (loan.dueAt >= now || daysLate(loan.dueAt, now) === 0) {
       const row = await notify(db, {
         userId: loan.userId,
-        libraryId: lib.id,
         kind: "due_soon",
         title:
           daysLate(now, loan.dueAt) === 0
@@ -69,7 +68,6 @@ export async function generateReminders(db: DB, now = new Date()) {
       const fine = overdueFineCents(lib, loan.dueAt, now);
       const row = await notify(db, {
         userId: loan.userId,
-        libraryId: lib.id,
         kind: "overdue",
         title: stored("notify.overdue.title", { title: loan.book.title, count: late }),
         body: fine
@@ -89,10 +87,10 @@ export async function generateReminders(db: DB, now = new Date()) {
 export async function deliverPendingEmails(db: DB, { since = new Date(Date.now() - 2 * DAY), limit = 100 } = {}) {
   if (!emailConfigured()) return { sent: 0, skipped: true };
   const pending = await db
-    .select({ n: notifications, email: users.email, name: users.name, library: libraries.name })
+    .select({ n: notifications, email: users.email, name: users.name })
     .from(notifications)
     .innerJoin(users, eq(users.id, notifications.userId))
-    .innerJoin(libraries, eq(libraries.id, notifications.libraryId))
+
     .where(and(isNull(notifications.emailedAt), gte(notifications.createdAt, since), eq(users.isDemo, false)))
     .limit(limit);
   const sendable = pending.filter((p) => isDeliverable(p.email));
@@ -102,7 +100,7 @@ export async function deliverPendingEmails(db: DB, { since = new Date(Date.now()
     const ok = await sendEmail({
       to: p.email,
       subject: p.n.title.replace(/[“”]/g, '"'),
-      text: `Hi ${p.name?.split(" ")[0] ?? "there"},\n\n${p.n.body}\n\n${p.n.href && appUrl ? `${appUrl}${p.n.href}\n\n` : ""}${p.library}`,
+      text: `Hi ${p.name?.split(" ")[0] ?? "there"},\n\n${p.n.body}\n\n${p.n.href && appUrl ? `${appUrl}${p.n.href}` : ""}`,
     });
     if (ok) sentIds.push(p.n.id);
   }

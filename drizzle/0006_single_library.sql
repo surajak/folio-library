@@ -75,3 +75,31 @@ WHERE "id" NOT IN (
   ORDER BY "created_at", "id"
   LIMIT 1
 );--> statement-breakpoint
+
+DROP INDEX "invitations_active_library_email_idx";--> statement-breakpoint
+ALTER TABLE "invitations" DROP CONSTRAINT "invitations_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "invitations" DROP COLUMN "library_id";--> statement-breakpoint
+CREATE UNIQUE INDEX "invitations_active_email_idx" ON "invitations" ("email") WHERE "status" = 'active';--> statement-breakpoint
+
+DROP INDEX "books_library_idx";--> statement-breakpoint
+ALTER TABLE "books" DROP CONSTRAINT "books_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "books" DROP COLUMN "library_id";--> statement-breakpoint
+
+DROP INDEX "loans_library_idx";--> statement-breakpoint
+ALTER TABLE "loans" DROP CONSTRAINT "loans_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "loans" DROP COLUMN "library_id";--> statement-breakpoint
+
+DROP INDEX "holds_library_idx";--> statement-breakpoint
+ALTER TABLE "holds" DROP CONSTRAINT "holds_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "holds" DROP COLUMN "library_id";--> statement-breakpoint
+
+DROP INDEX "fines_library_status_idx";--> statement-breakpoint
+ALTER TABLE "fines" DROP CONSTRAINT "fines_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "fines" DROP COLUMN "library_id";--> statement-breakpoint
+
+ALTER TABLE "notifications" DROP CONSTRAINT "notifications_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "notifications" DROP COLUMN "library_id";--> statement-breakpoint
+
+DROP INDEX "activity_library_idx";--> statement-breakpoint
+ALTER TABLE "activity" DROP CONSTRAINT "activity_library_id_libraries_id_fk";--> statement-breakpoint
+ALTER TABLE "activity" DROP COLUMN "library_id";--> statement-breakpoint

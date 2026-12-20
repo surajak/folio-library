@@ -27,8 +27,8 @@ function auditParams(member: string | null, email: string, role: Role, library: 
 }
 
 /** PGlite and postgres.js return raw rows in different shapes; Drizzle's own locking code does this too. */
-async function lockLibrary(tx: Tx, libraryId: string) {
-  const res = await tx.execute(sql`select id, name from libraries where id = ${libraryId} for update`);
+async function lockLibrary(tx: Tx) {
+  const res = await tx.execute(sql`select id, name from libraries limit 1 for update`);
   const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { id: string; name: string }[];
   return rows[0] ?? null;
 }
@@ -73,7 +73,6 @@ export async function createInvitation(
     const [invite] = await tx
       .insert(invitations)
       .values({
-        libraryId: library.id,
         email,
         role: input.role,
         createdBy: input.createdBy,
@@ -86,7 +85,6 @@ export async function createInvitation(
     const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, library.id)).limit(1);
     // The caller creates the invitee's user row first, so audit can name a subject; the email is in the message either way.
     await tx.insert(activity).values({
-      libraryId: library.id,
       actorId: input.createdBy,
       subjectUserId: input.subjectUserId,
       action: "user.invite",
@@ -107,9 +105,8 @@ export async function revokeInvitation(db: DB, invitationId: string): Promise<vo
 
     const invite = revoked[0];
     const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, invite.createdBy)).limit(1);
-    const [lib] = await tx.select({ name: libraries.name }).from(libraries).where(eq(libraries.id, invite.libraryId)).limit(1);
+    const [lib] = await tx.select({ name: libraries.name }).from(libraries).limit(1);
     await tx.insert(activity).values({
-      libraryId: invite.libraryId,
       actorId: invite.createdBy,
       action: "user.inviteRevoke",
       ...audit("activity.userInviteRevoke", auditParams(creator?.name ?? creator?.email ?? invite.email, invite.email, invite.role, lib?.name ?? null)),
@@ -152,7 +149,7 @@ export async function claimInvitations(db: DB, email: string): Promise<Role | nu
       .limit(1);
     if (!invite) return null;
 
-    const lib = await lockLibrary(tx, invite.libraryId);
+    const lib = await tx.query.libraries.findFirst();
     if (!lib) return null;
 
     const [consumed] = await tx
@@ -173,7 +170,6 @@ export async function claimInvitations(db: DB, email: string): Promise<Role | nu
     if (!retainedUser?.role) throw new Error("User role was not retained while claiming invitation");
     const role = retainedUser.role;
     await tx.insert(activity).values({
-      libraryId: invite.libraryId,
       actorId: user.id,
       subjectUserId: user.id,
       action: "user.inviteClaim",
@@ -188,7 +184,7 @@ export async function grantFirstAdmin(db: DB, userId: string, email: string): Pr
     const lib = await getLibrarySettings(tx);
     if (!lib) return false;
 
-    const locked = await lockLibrary(tx, lib.id);
+    const locked = await lockLibrary(tx);
     if (!locked) return false;
 
     const [{ count }] = await tx
@@ -207,7 +203,6 @@ export async function grantFirstAdmin(db: DB, userId: string, email: string): Pr
       .set({ status: "revoked", updatedAt: new Date() })
       .where(and(eq(invitations.email, normalized), eq(invitations.status, "active")));
     await tx.insert(activity).values({
-      libraryId: lib.id,
       actorId: userId,
       subjectUserId: userId,
       action: "user.join",

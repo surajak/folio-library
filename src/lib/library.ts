@@ -35,7 +35,6 @@ export const loanCountSql = sql<number>`(select count(*)::int from loans l where
 
 export const bookListColumns = {
   id: books.id,
-  libraryId: books.libraryId,
   title: books.title,
   author: books.author,
   isbn: books.isbn,
@@ -59,7 +58,6 @@ export const bookListColumns = {
 
 export type BookListItem = {
   id: string;
-  libraryId: string;
   title: string;
   author: string;
   isbn: string | null;
@@ -302,7 +300,6 @@ export async function processHoldQueue(db: Executor, bookId: string) {
     const expiresAt = new Date(now.getTime() + lib.holdPickupDays * DAY);
     await db.update(holds).set({ status: "ready", readyAt: now, expiresAt }).where(eq(holds.id, h.id));
     await db.insert(activity).values({
-      libraryId: lib.id,
       action: "hold.ready",
       bookId,
       subjectUserId: h.userId,
@@ -310,7 +307,6 @@ export async function processHoldQueue(db: Executor, bookId: string) {
     });
     await notify(db, {
       userId: h.userId,
-      libraryId: lib.id,
       kind: "hold_ready",
       title: stored("notify.holdReady.title", { title: book.title }),
       body: stored("notify.holdReady.body", { library: lib.name, date: expiresAt }),
@@ -350,11 +346,10 @@ async function chargeFine(
   if (f.amountCents <= 0) return null;
   const [fine] = await db
     .insert(fines)
-    .values({ libraryId: lib.id, userId: f.userId, loanId: f.loanId ?? null, amountCents: f.amountCents, reason: f.reason, note: f.note ?? null })
+    .values({ userId: f.userId, loanId: f.loanId ?? null, amountCents: f.amountCents, reason: f.reason, note: f.note ?? null })
     .returning();
   await notify(db, {
     userId: f.userId,
-    libraryId: lib.id,
     kind: "fine",
     title: stored(`notify.fine.${f.reason}`, { amount: money(f.amountCents, lib) }),
     body: f.about,
@@ -448,7 +443,6 @@ export async function borrowBook({
     const [loan] = await tx
       .insert(loans)
       .values({
-        libraryId: lib.id,
         bookId,
         copyId: copy.id,
         userId,
@@ -458,7 +452,6 @@ export async function borrowBook({
       })
       .returning();
     await tx.insert(activity).values({
-      libraryId: lib.id,
       actorId,
       action: "loan.borrow",
       bookId,
@@ -511,7 +504,6 @@ export async function returnLoan({
       about: stored("notify.fine.aboutLate", { title: book.title }),
     });
     await tx.insert(activity).values({
-      libraryId: lib.id,
       actorId,
       action: "loan.return",
       bookId: loan.bookId,
@@ -565,7 +557,6 @@ export async function renewLoan({ loanId, actorId, isStaff }: { loanId: string; 
   const dueAt = new Date(base + lib.loanDays * DAY);
   await db.update(loans).set({ dueAt, renewals: loan.renewals + 1 }).where(eq(loans.id, loanId));
   await db.insert(activity).values({
-    libraryId: lib.id,
     actorId,
     action: "loan.renew",
     bookId: loan.bookId,
@@ -594,7 +585,6 @@ export async function markLoanLost({ loanId, actorId }: { loanId: string; actorI
       about: stored("notify.fine.aboutLost", { title: book.title, barcode: loan.copy.barcode }),
     });
     await tx.insert(activity).values({
-      libraryId: lib.id,
       actorId,
       action: "copy.lost",
       bookId: loan.bookId,
@@ -618,7 +608,6 @@ export async function placeHold({ bookId, userId }: { bookId: string; userId: st
   const db = await getDb();
   return db.transaction(async (tx) => {
     const book = await lockBook(tx, bookId);
-    const lib = await requireLibrarySettings(tx);
     if (!(await memberUser(tx, userId))) throw new LibraryError("errors.youNotMember");
     const existing = await tx.query.holds.findFirst({
       where: and(eq(holds.bookId, bookId), eq(holds.userId, userId), inArray(holds.status, ["waiting", "ready"])),
@@ -629,10 +618,9 @@ export async function placeHold({ bookId, userId }: { bookId: string; userId: st
     });
     if (hasIt) throw new LibraryError("errors.alreadyHaveIt");
 
-    const [hold] = await tx.insert(holds).values({ libraryId: lib.id, bookId, userId }).returning();
+    const [hold] = await tx.insert(holds).values({ bookId, userId }).returning();
     const member = await tx.query.users.findFirst({ where: eq(users.id, userId) });
     await tx.insert(activity).values({
-      libraryId: lib.id,
       actorId: userId,
       action: "hold.place",
       bookId,
@@ -706,7 +694,6 @@ export async function addCopies(
       .returning();
     if (actorId) {
       await t.insert(activity).values({
-        libraryId: lib.id,
         actorId,
         action: "copy.add",
         bookId,
@@ -745,7 +732,6 @@ export async function updateCopy({
     const copy = await tx.query.copies.findFirst({ where: eq(copies.id, copyId), with: { book: true } });
     if (!copy) throw new LibraryError("errors.copyNotFound");
     await lockBook(tx, copy.bookId);
-    const lib = await requireLibrarySettings(tx);
     if (status && status !== "active" && status !== copy.status) {
       const onLoan = await tx.query.loans.findFirst({ where: and(eq(loans.copyId, copyId), isNull(loans.returnedAt)) });
       if (onLoan) throw new LibraryError("errors.copyOnLoan", { barcode: copy.barcode });
@@ -758,7 +744,6 @@ export async function updateCopy({
     await tx.update(copies).set(patch).where(eq(copies.id, copyId));
     const what = patch.status ?? (patch.condition ? ("condition" as const) : ("note" as const));
     await tx.insert(activity).values({
-      libraryId: lib.id,
       actorId,
       action: "copy.update",
       bookId: copy.bookId,
@@ -799,7 +784,6 @@ export async function resolveFine({
     .where(and(eq(fines.id, fineId), eq(fines.status, "open")));
   const amount = money(fine.amountCents, lib);
   await db.insert(activity).values({
-    libraryId: lib.id,
     actorId,
     action: outcome === "paid" ? "fine.paid" : "fine.waived",
     subjectUserId: fine.userId,
@@ -834,7 +818,6 @@ export async function addFine({
   const about = note?.trim() ? stored("notify.fine.aboutNote", { note: note.trim() }) : stored("notify.fine.aboutCharge");
   const fine = await chargeFine(db, lib, { userId, amountCents, reason, note, about });
   await db.insert(activity).values({
-    libraryId: lib.id,
     actorId,
     action: "fine.add",
     subjectUserId: userId,
