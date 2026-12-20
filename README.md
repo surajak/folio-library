@@ -55,8 +55,9 @@ Optional settings live in [`.env.example`](.env.example): `DATABASE_URL` for a h
 ## Deploy
 
 1. Import the repo in Vercel and add a free Neon Postgres database (`DATABASE_URL`).
-2. Set `AUTH_SECRET` and `CRON_SECRET`.
-3. Deploy. The build applies database migrations and loads sample data if the database is empty.
+2. Set `FOLIO_MODE=production`. Unset defaults to `demo`; in production the app uses Google sign-in instead of one-click demo logins, creates one empty library, and grants access only through admin-created invitations.
+3. Set every production-required variable: `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`, `LIBRARY_NAME`, `LIBRARY_CODE`, `INITIAL_ADMIN_EMAIL`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`. The build fails if any is missing. `LIBRARY_NAME` and `LIBRARY_CODE` are applied only when the initial library is created and never overwrite later settings. `INITIAL_ADMIN_EMAIL` becomes the first admin after a verified Google sign-in. `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` are the Google OAuth credentials.
+4. Deploy. The build applies migrations and creates the one library when the database has none; existing data and memberships are left untouched.
 
 ## Tech
 
