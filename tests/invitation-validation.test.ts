@@ -51,7 +51,6 @@ describe("createInvitationAction", () => {
       image: null,
       role: "admin",
       library: lib,
-      libraries: [],
     } satisfies CurrentUser);
 
     const result = await createInvitationAction({ email: "  New@Example.com ", role: "member" });
@@ -79,7 +78,6 @@ describe("createInvitationAction", () => {
       image: null,
       role: "admin",
       library: lib,
-      libraries: [],
     } satisfies CurrentUser);
 
     const result = await createInvitationAction({ email: " Existing-Invitee@Example.com ", role: "member" });
@@ -103,7 +101,6 @@ describe("createInvitationAction", () => {
       image: null,
       role: "member",
       library: lib,
-      libraries: [],
     };
     vi.mocked(authorize).mockImplementation(async (permission) => {
       if (permission === "users:manage" && caller.role !== "admin") throw new AppError("errors.noPermission");
@@ -135,7 +132,6 @@ describe("createInvitationAction", () => {
       image: null,
       role: "member",
       library: lib,
-      libraries: [],
     };
     vi.mocked(authorize).mockImplementation(async (permission) => {
       if (permission === "users:manage" && caller.role !== "admin") throw new AppError("errors.noPermission");

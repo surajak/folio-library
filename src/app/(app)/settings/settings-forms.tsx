@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, RotateCcw, Save } from "lucide-react";
+import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -20,7 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createLibrary, resetDemoData, updateLibrarySettings } from "@/lib/actions/library";
+import { resetDemoData, updateLibrarySettings } from "@/lib/actions/library";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
 
@@ -143,44 +143,6 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
           {pending ? <Loader2 className="animate-spin" /> : <Save />} {t("settings.save")}
         </Button>
       </div>
-    </form>
-  );
-}
-
-export function NewLibraryForm() {
-  const router = useRouter();
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [tagline, setTagline] = useState("");
-  const [pending, start] = useTransition();
-  const { t } = useI18n();
-  return (
-    <form
-      className="grid gap-4 sm:grid-cols-[2fr_1fr_2fr_auto] sm:items-end"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => {
-          const res = await createLibrary({ name, code, tagline });
-          if (res.ok) {
-            toast.success(res.message);
-            router.push("/settings");
-            router.refresh();
-          } else toast.error(res.error);
-        });
-      }}
-    >
-      <Field label={t("members.name")}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("settings.newNamePlaceholder")} required />
-      </Field>
-      <Field label={t("settings.prefix")}>
-        <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="EST" maxLength={5} className="font-mono" required />
-      </Field>
-      <Field label={t("settings.tagline")}>
-        <Input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder={t("members.optional")} />
-      </Field>
-      <Button type="submit" disabled={pending}>
-        {pending ? <Loader2 className="animate-spin" /> : <Building2 />} {t("settings.create")}
-      </Button>
     </form>
   );
 }

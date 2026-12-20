@@ -54,9 +54,6 @@ export const fr: Messages = {
     myLoans: "Mes prêts",
     signOut: "Se déconnecter",
     toggleTheme: "Basculer le mode sombre",
-    switchLibrary: "Changer de bibliothèque",
-    yourLibraries: "Vos bibliothèques",
-    settingsAndNew: "Paramètres et nouvelle bibliothèque",
   },
   notifications: {
     title: "Notifications",
@@ -386,13 +383,7 @@ export const fr: Messages = {
     add: "Ajouter",
   },
   settings: {
-    description: "Règles de {library}. Chaque bibliothèque définit les siennes.",
-    libraries: "Bibliothèques",
-    librariesBody:
-      "Chaque bibliothèque a son propre catalogue, ses exemplaires, membres, rôles, règles et rapports. Une personne peut appartenir à plusieurs, avec un rôle différent dans chacune.",
-    current: "Actuelle",
-    openNew: "Ouvrir une nouvelle bibliothèque",
-    openNewHint: "Vous en serez l'administrateur. Elle démarre avec un catalogue vide et les règles par défaut.",
+    description: "Règles de {library}.",
     reminders: "Rappels",
     remindersBody:
       "Une tâche quotidienne envoie des rappels « bientôt à rendre » 2 jours avant l'échéance, puis des rappels de retard le premier jour et ensuite chaque semaine. Les membres sont aussi avertis quand un exemplaire réservé est prêt et quand une amende est facturée.",
@@ -422,9 +413,6 @@ export const fr: Messages = {
     pauseWhen: "Suspendre les emprunts à partir de",
     pauseHint: "0 = ne jamais suspendre",
     save: "Enregistrer les paramètres",
-    newNamePlaceholder: "Bibliothèque de quartier Est",
-    prefix: "Préfixe des codes-barres",
-    create: "Créer",
     resetNow: "Réinitialiser la démo maintenant",
     resetTitle: "Réinitialiser toutes les données de démo ?",
     resetBody:
@@ -601,7 +589,6 @@ export const fr: Messages = {
     footer: "Tout le monde peut parcourir le catalogue. Les membres se connectent pour emprunter, rejoindre une liste d'attente et interroger le bibliothécaire IA.",
     metaTitle: "Catalogue de {library}",
     metaDescription: "Parcourez les livres de la bibliothèque et voyez ce qui est en rayon en ce moment.",
-    chooseLibrary: "Choisir une bibliothèque",
     rules: { one: "Les prêts durent {days} jours et peuvent être prolongés une fois.", other: "Les prêts durent {days} jours et peuvent être prolongés jusqu'à {count} fois." },
     clearFilters: "Effacer les filtres",
     noneBody: "Essayez moins de mots ou un autre genre.",

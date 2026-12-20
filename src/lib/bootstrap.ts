@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { libraries, memberships, users, type Library } from "@/lib/db/schema";
 import { grantFirstAdmin, normalizeEmail } from "@/lib/invitations";
-import { defaultLibrary } from "@/lib/tenancy";
+import { getLibrarySettings } from "@/lib/settings";
 
 /**
  * Creates the single initial library from deployment config, or returns null when the
@@ -16,8 +16,8 @@ export async function ensureInitialLibrary(
   db: DB,
   config: { libraryName: string; libraryCode: string },
 ): Promise<Library | null> {
-  if (await defaultLibrary(db)) return null;
-  // Slug derivation is copied from createLibrary (src/lib/actions/library.ts).
+  if (await getLibrarySettings(db)) return null;
+  // Slug derived for the bootstrap settings row.
   const slug =
     config.libraryName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) ||
     config.libraryCode.toLowerCase();
@@ -35,7 +35,7 @@ export async function recoverFirstAdmin(db: DB, email: string, configEmail: stri
   if (normalized !== normalizeEmail(configEmail)) {
     throw new Error(`Refusing to grant admin: ${email} does not match INITIAL_ADMIN_EMAIL`);
   }
-  const lib = await defaultLibrary(db);
+  const lib = await getLibrarySettings(db);
   if (!lib) {
     throw new Error("No library exists yet; run the production bootstrap (npm run db:setup) first");
   }

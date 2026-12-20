@@ -6,7 +6,7 @@ import { activity, invitations, libraries, memberships, users, type Invitation, 
 import { activityText, keyParam } from "@/i18n/stored";
 import type { MessageKey } from "@/i18n/translate";
 import { AppError } from "@/lib/errors";
-import { defaultLibrary } from "@/lib/tenancy";
+import { getLibrarySettings } from "@/lib/settings";
 
 const DAY = 24 * 60 * 60 * 1000;
 const EXPIRY_MS = 7 * DAY;
@@ -240,7 +240,7 @@ export async function completeSignIn(
   const adminEmail = (process.env.INITIAL_ADMIN_EMAIL ?? "").trim().toLowerCase();
 
   if (adminEmail && email === adminEmail) {
-    const lib = await defaultLibrary(db);
+    const lib = await getLibrarySettings(db);
     if (lib) {
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)::int` })

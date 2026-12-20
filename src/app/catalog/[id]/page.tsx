@@ -23,7 +23,7 @@ export default async function PublicBookPage({ params }: PageProps<"/catalog/[id
   if (!data) notFound();
   const { book, library, nextDue, reviews, similar } = data;
   const { t, date, relative } = await getI18n();
-  const back = `/catalog?library=${library.slug}`;
+  const back = "/catalog";
 
   const meta: { icon: typeof Hash; label: MessageKey; value: string | number | null }[] = [
     { icon: Hash, label: "bookFields.isbn", value: book.isbn },

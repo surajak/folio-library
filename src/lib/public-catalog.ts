@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { books, libraries, loans, reviews } from "@/lib/db/schema";
 import { bookListColumns, getSimilarBooks, withAvailability } from "@/lib/library";
@@ -27,17 +27,6 @@ const libraryColumns = {
   loanDays: libraries.loanDays,
   maxRenewals: libraries.maxRenewals,
 };
-
-export async function listPublicLibraries(): Promise<PublicLibrary[]> {
-  const db = await getDb();
-  return db.select(libraryColumns).from(libraries).orderBy(asc(libraries.createdAt));
-}
-
-/** The library a public page shows: the one named in the URL, else the first. */
-export async function resolvePublicLibrary(slug: string | undefined) {
-  const all = await listPublicLibraries();
-  return { libraries: all, library: all.find((l) => l.slug === slug) ?? all[0] ?? null };
-}
 
 export async function getPublicBook(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;

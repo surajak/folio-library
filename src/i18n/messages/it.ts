@@ -54,9 +54,6 @@ export const it: Messages = {
     myLoans: "I miei prestiti",
     signOut: "Esci",
     toggleTheme: "Attiva/disattiva tema scuro",
-    switchLibrary: "Cambia biblioteca",
-    yourLibraries: "Le tue biblioteche",
-    settingsAndNew: "Impostazioni e nuova biblioteca",
   },
   notifications: {
     title: "Notifiche",
@@ -386,13 +383,7 @@ export const it: Messages = {
     add: "Aggiungi",
   },
   settings: {
-    description: "Regole di {library}. Ogni biblioteca stabilisce le proprie.",
-    libraries: "Biblioteche",
-    librariesBody:
-      "Ogni biblioteca ha il proprio catalogo, copie, iscritti, ruoli, regole e rapporti. Una persona può appartenere a più biblioteche, con un ruolo diverso in ciascuna.",
-    current: "Attuale",
-    openNew: "Apri una nuova biblioteca",
-    openNewHint: "Ne sarai l'amministratore. Parte con un catalogo vuoto e le regole predefinite.",
+    description: "Regole di {library}.",
     reminders: "Promemoria",
     remindersBody:
       "Un'attività giornaliera invia promemoria di «scadenza vicina» 2 giorni prima della scadenza e avvisi di ritardo il primo giorno e poi ogni settimana. Gli iscritti vengono avvisati anche quando una copia riservata è pronta e quando viene addebitata una multa.",
@@ -422,9 +413,6 @@ export const it: Messages = {
     pauseWhen: "Sospendi i prestiti oltre",
     pauseHint: "0 = non sospendere mai",
     save: "Salva impostazioni",
-    newNamePlaceholder: "Biblioteca del quartiere Est",
-    prefix: "Prefisso del codice a barre",
-    create: "Crea",
     resetNow: "Ripristina subito la demo",
     resetTitle: "Ripristinare tutti i dati demo?",
     resetBody:
@@ -601,7 +589,6 @@ export const it: Messages = {
     footer: "Chiunque può sfogliare il catalogo. Gli iscritti accedono per prendere libri in prestito, iscriversi alle liste d'attesa e chiedere al bibliotecario IA.",
     metaTitle: "Catalogo di {library}",
     metaDescription: "Sfoglia i libri della biblioteca e scopri cosa c'è sugli scaffali in questo momento.",
-    chooseLibrary: "Scegli una biblioteca",
     rules: { one: "I prestiti durano {days} giorni e si possono rinnovare una volta.", other: "I prestiti durano {days} giorni e si possono rinnovare fino a {count} volte." },
     clearFilters: "Azzera i filtri",
     noneBody: "Prova con meno parole o un altro genere.",

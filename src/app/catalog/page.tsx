@@ -6,8 +6,8 @@ import { Input } from "@/components/ui/input";
 import { BookGrid } from "@/components/books/book-views";
 import { EmptyState } from "@/components/books/bits";
 import { getGenres, searchBooks, SORTS, type Sort } from "@/lib/library";
-import { resolvePublicLibrary } from "@/lib/public-catalog";
-import { cn } from "@/lib/utils";
+import { getLibrarySettings } from "@/lib/settings";
+import { getDb } from "@/lib/db/client";
 import { getI18n } from "@/i18n/server";
 import type { MessageKey } from "@/i18n";
 
@@ -22,8 +22,8 @@ const SORT_LABELS: Record<Exclude<Sort, "relevance">, MessageKey> = {
   newest: "catalogue.sorts.newest",
 };
 
-export async function generateMetadata({ searchParams }: PageProps<"/catalog">) {
-  const [{ library }, { t }] = await Promise.all([resolvePublicLibrary(one((await searchParams).library)), getI18n()]);
+export async function generateMetadata() {
+  const [{ library }, { t }] = await Promise.all([getDb().then(getLibrarySettings).then((library) => ({ library })), getI18n()]);
   return {
     title: library ? t("publicCatalog.metaTitle", { library: library.name }) : t("nav.catalogue"),
     description: t("publicCatalog.metaDescription"),
@@ -35,7 +35,7 @@ const selectClass =
 
 export default async function PublicCataloguePage({ searchParams }: PageProps<"/catalog">) {
   const sp = await searchParams;
-  const { libraries, library } = await resolvePublicLibrary(one(sp.library));
+  const library = await getDb().then(getLibrarySettings);
   if (!library) notFound();
   const { t } = await getI18n();
 
@@ -54,22 +54,6 @@ export default async function PublicCataloguePage({ searchParams }: PageProps<"/
   return (
     <div className="space-y-8">
       <section className="space-y-4">
-        {libraries.length > 1 && (
-          <nav className="flex flex-wrap gap-2 text-sm" aria-label={t("publicCatalog.chooseLibrary")}>
-            {libraries.map((l) => (
-              <Link
-                key={l.id}
-                href={`/catalog?library=${l.slug}`}
-                className={cn(
-                  "rounded-full border px-3 py-1 font-medium transition-colors",
-                  l.id === library.id ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {l.name}
-              </Link>
-            ))}
-          </nav>
-        )}
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold sm:text-4xl">{library.name}</h1>
           {library.tagline && <p className="text-muted-foreground">{library.tagline}</p>}
@@ -79,7 +63,6 @@ export default async function PublicCataloguePage({ searchParams }: PageProps<"/
 
       {/* A plain GET form: works without JavaScript and gives shareable search links. */}
       <form action="/catalog" className="flex flex-col gap-2 rounded-xl border bg-card/60 p-3 md:flex-row md:items-center" role="search">
-        <input type="hidden" name="library" value={library.slug} />
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input name="q" defaultValue={q} placeholder={t("catalogue.placeholder")} aria-label={t("catalogue.searchLabel")} className="h-10 bg-card pl-9" />
@@ -114,7 +97,7 @@ export default async function PublicCataloguePage({ searchParams }: PageProps<"/
           {q ? t("catalogue.countMatching", { count: books.length, query: q }) : t("catalogue.count", { count: books.length })}
         </p>
         {filtered && (
-          <Link href={`/catalog?library=${library.slug}`} className="text-sm text-primary hover:underline">
+          <Link href="/catalog" className="text-sm text-primary hover:underline">
             {t("publicCatalog.clearFilters")}
           </Link>
         )}

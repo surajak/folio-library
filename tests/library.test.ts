@@ -440,11 +440,10 @@ describe("public catalogue", () => {
     expect(await getPublicBook("not-a-uuid")).toBeNull();
   });
 
-  it("opens the library named in the link, or the first one", async () => {
-    const { resolvePublicLibrary } = await import("@/lib/public-catalog");
-    const second = await makeLibrary(db, { slug: "second-branch" });
-    expect((await resolvePublicLibrary("second-branch")).library?.id).toBe(second.id);
-    expect((await resolvePublicLibrary("nope")).library?.id).toBe(lib.id);
+  it("gets the single earliest library settings row", async () => {
+    await makeLibrary(db, { slug: "second-branch" });
+    const { getLibrarySettings } = await import("@/lib/settings");
+    expect((await getLibrarySettings(db))?.id).toBe(lib.id);
   });
 });
 

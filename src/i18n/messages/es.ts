@@ -54,9 +54,6 @@ export const es: Messages = {
     myLoans: "Mis préstamos",
     signOut: "Cerrar sesión",
     toggleTheme: "Cambiar modo oscuro",
-    switchLibrary: "Cambiar de biblioteca",
-    yourLibraries: "Tus bibliotecas",
-    settingsAndNew: "Ajustes y nueva biblioteca",
   },
   notifications: {
     title: "Notificaciones",
@@ -386,13 +383,7 @@ export const es: Messages = {
     add: "Añadir",
   },
   settings: {
-    description: "Normas de {library}. Cada biblioteca define las suyas.",
-    libraries: "Bibliotecas",
-    librariesBody:
-      "Cada biblioteca tiene su propio catálogo, ejemplares, socios, roles, normas e informes. Una persona puede pertenecer a varias, con un rol distinto en cada una.",
-    current: "Actual",
-    openNew: "Abrir una nueva biblioteca",
-    openNewHint: "Serás su administrador. Empieza con el catálogo vacío y las normas por defecto.",
+    description: "Normas de {library}.",
     reminders: "Recordatorios",
     remindersBody:
       "Una tarea diaria envía recordatorios de «vence pronto» 2 días antes del vencimiento y avisos de retraso el primer día y después cada semana. Los socios también reciben aviso cuando un ejemplar reservado está listo y cuando se cobra una multa.",
@@ -422,9 +413,6 @@ export const es: Messages = {
     pauseWhen: "Pausar préstamos al deber",
     pauseHint: "0 = nunca pausar",
     save: "Guardar ajustes",
-    newNamePlaceholder: "Biblioteca de la zona este",
-    prefix: "Prefijo del código de barras",
-    create: "Crear",
     resetNow: "Restablecer la demo ahora",
     resetTitle: "¿Restablecer todos los datos de demostración?",
     resetBody:
@@ -601,7 +589,6 @@ export const es: Messages = {
     footer: "Cualquiera puede explorar el catálogo. Los socios inician sesión para llevarse libros, apuntarse a listas de espera y preguntar al bibliotecario IA.",
     metaTitle: "Catálogo de {library}",
     metaDescription: "Explora los libros de la biblioteca y mira qué hay en el estante ahora mismo.",
-    chooseLibrary: "Elige una biblioteca",
     rules: { one: "Los préstamos duran {days} días y se pueden renovar una vez.", other: "Los préstamos duran {days} días y se pueden renovar hasta {count} veces." },
     clearFilters: "Quitar filtros",
     noneBody: "Prueba con menos palabras u otro género.",

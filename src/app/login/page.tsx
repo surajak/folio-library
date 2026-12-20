@@ -5,7 +5,7 @@ import { auth } from "@/auth";
 import { requireUser } from "@/lib/session";
 import { getDb } from "@/lib/db/client";
 import { searchBooks } from "@/lib/library";
-import { defaultLibrary } from "@/lib/tenancy";
+import { getLibrarySettings } from "@/lib/settings";
 import { Logo } from "@/components/logo";
 import { BookCover } from "@/components/book-cover";
 import { LoginCard } from "./login-card";
@@ -24,7 +24,7 @@ export default async function LoginPage() {
     redirect("/dashboard");
   }
   const { t } = await getI18n();
-  const lib = await defaultLibrary(await getDb());
+  const lib = await getLibrarySettings(await getDb());
   const featured = lib ? (await searchBooks({ libraryId: lib.id, sort: "popular", limit: 12 })).filter((b) => b.coverUrl).slice(0, 5) : [];
 
   return (
