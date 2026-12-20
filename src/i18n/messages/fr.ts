@@ -416,7 +416,7 @@ export const fr: Messages = {
     resetNow: "Réinitialiser la démo maintenant",
     resetTitle: "Réinitialiser toutes les données de démo ?",
     resetBody:
-      "Chaque bibliothèque retrouve le catalogue, les prêts, les amendes et les listes d'attente d'exemple. Les modifications sont perdues et les personnes ajoutées par les administrateurs sont supprimées.",
+      "Cette bibliothèque retrouve le catalogue, les prêts, les amendes et les listes d'attente d'exemple. Les modifications sont perdues et les personnes ajoutées par les administrateurs sont supprimées.",
     reset: "Réinitialiser",
   },
   activityPage: {
@@ -619,10 +619,10 @@ export const fr: Messages = {
     feature1: "Emprunts, retours, prolongations et listes d'attente, avec échéances",
     feature2: "Recherche en langage naturel et recommandations personnalisées",
     feature3: "Ajout de livres en scannant un code-barres ou en saisissant un ISBN",
-    feature4: "Rôles administrateur, bibliothécaire et membre, définis par bibliothèque",
-    feature5: "Plusieurs bibliothèques, chacune avec son catalogue, ses règles et ses amendes",
+    feature4: "Rôles administrateur, bibliothécaire et membre",
+    feature5: "Règles et amendes configurées pour cette bibliothèque",
     demoNote:
-      "Les comptes de démo partagent deux bibliothèques d'exemple : empruntez, rendez et modifiez librement. Tout est réinitialisé chaque nuit à 04:00 UTC.",
+      "Les comptes de démo partagent cette bibliothèque d'exemple : empruntez, rendez et modifiez librement. Tout est réinitialisé chaque nuit à 04:00 UTC.",
   },
   conditions: {
     new: "Neuf",
@@ -757,9 +757,7 @@ export const fr: Messages = {
     csvRow: "Ligne {row} : {error}",
     imported: { one: "{count} livre importé avec {copies} exemplaires", other: "{count} livres importés avec {copies} exemplaires" },
     importedSkipped: { one: "{message} ({count} ligne ignorée : {errors})", other: "{message} ({count} lignes ignorées : {errors})" },
-    switched: "Vous êtes maintenant à {library}",
     settingsSaved: "Paramètres enregistrés. Les nouveaux prêts suivent ces règles ; les échéances existantes ne changent pas.",
-    libraryCreated: "{library} est prête. Ajoutez des livres à son catalogue pour commencer.",
     demoRestored: "Données de démo restaurées.",
     reviewSaved: "Merci pour votre avis !",
     reviewRemoved: "Avis supprimé",
@@ -823,7 +821,6 @@ export const fr: Messages = {
       other: "{member} a importé {count} livres ({copies} exemplaires) depuis un CSV",
     },
     librarySettings: "{member} a modifié les règles (prêts de {days} jours, {books} livres, {renewals} prolongations)",
-    libraryCreate: "{member} a ouvert {library}",
     userRole: "{member} a changé le rôle de {person} en {role}",
     userJoin: "{member} a ajouté {person} ({role})",
     userInvite: "{member} a invité {email} en tant que {role} à {library}",

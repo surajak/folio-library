@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/DanAsad/folio-library/actions/workflows/ci.yml/badge.svg)](https://github.com/DanAsad/folio-library/actions/workflows/ci.yml)
 
-A small but complete library system: manage books and their physical copies, check them in and out, search the catalogue, run waitlists and fines, and get reading help from an AI librarian. It runs several libraries side by side and is available in English, French, Spanish and Italian.
+A small but complete library system: manage books and their physical copies, check them in and out, search the catalogue, run waitlists and fines, and get reading help from an AI librarian. It manages one library and is available in English, French, Spanish and Italian.
 
 - **Live app:** https://folio-library-zeta.vercel.app
 - **Public catalogue (no sign-in):** https://folio-library-zeta.vercel.app/catalog
@@ -16,7 +16,7 @@ Pick a demo account on the login page (one click, no password). The data resets 
 | --- | --- | --- |
 | Jordan | Member | Borrow, return and renew books, join a waitlist, check the 🔔 notifications, ask the AI librarian |
 | Sam | Librarian | Check books in at the desk by barcode (e.g. `CEN-00021`), lend a specific copy, record fine payments, view reports |
-| Alex | Admin | Everything above, plus roles, each library's rules, opening a new library and resetting the demo |
+| Alex | Admin | Everything above, plus roles, the library rules and resetting the demo |
 
 ## How it meets the brief
 
@@ -28,9 +28,9 @@ Pick a demo account on the login page (one click, no password). The data resets 
 
 **Bonus**
 - **Deployed** on Vercel with a Neon Postgres database, plus a daily job for reminders and the demo reset.
-- **Authentication with roles:** admin, librarian and member, set per library and checked on the server for every action, not just hidden in the UI.
+- **Authentication with roles:** admin, librarian and member, stored globally on the user and checked on the server for every action, not just hidden in the UI.
 - **AI features** (free, no API key): an "Ask the Librarian" chat that only recommends books the library has, natural-language "smart search", personal picks, and auto-written book descriptions. Each has a non-AI fallback.
-- **Extras:** several libraries with their own rules, fines, notifications, reports with CSV exports, an activity log, a public catalogue, four languages, dark mode and a mobile layout.
+- **Extras:** library rules and fines, notifications, reports with CSV exports, an activity log, a public catalogue, four languages, dark mode and a mobile layout.
 
 ## Run it locally
 
@@ -50,14 +50,14 @@ Open http://localhost:3000 and pick a demo account. Without a `DATABASE_URL`, th
 | `npm run build && npm start` | Production build |
 | `npm run db:reset` | Wipe and reload the sample data (stop the dev server first) |
 
-Optional settings live in [`.env.example`](.env.example): `DATABASE_URL` for a hosted Postgres, `AUTH_SECRET` (required in production), `CRON_SECRET` for the daily job, and `RESEND_API_KEY` / `EMAIL_FROM` for email reminders.
+Optional settings live in [`.env.example`](.env.example): `DATABASE_URL` for a hosted Postgres, `AUTH_SECRET` (required in production), `CRON_SECRET` for the daily job, `DEMO_RESET` for the nightly demo reset, and `RESEND_API_KEY` / `EMAIL_FROM` for email reminders.
 
 ## Deploy
 
 1. Import the repo in Vercel and add a free Neon Postgres database (`DATABASE_URL`).
 2. Set `FOLIO_MODE=production`. Unset defaults to `demo`; in production the app uses Google sign-in instead of one-click demo logins, creates one empty library, and grants access only through admin-created invitations.
-3. Set every production-required variable: `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`, `LIBRARY_NAME`, `LIBRARY_CODE`, `INITIAL_ADMIN_EMAIL`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`. The build fails if any is missing. `LIBRARY_NAME` and `LIBRARY_CODE` are applied only when the initial library is created and never overwrite later settings. `INITIAL_ADMIN_EMAIL` becomes the first admin after a verified Google sign-in. `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` are the Google OAuth credentials.
-4. Deploy. The build applies migrations and creates the one library when the database has none; existing data and memberships are left untouched.
+3. Set every production-required variable: `DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`, `LIBRARY_NAME`, `LIBRARY_CODE`, `INITIAL_ADMIN_EMAIL`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`. The build fails if any is missing. `LIBRARY_NAME` sets the one library's name. `LIBRARY_CODE` sets its fixed barcode prefix, such as `CEN-` for barcodes `CEN-00021`; changing it later does not renumber existing copies. `INITIAL_ADMIN_EMAIL` becomes the first admin after a verified Google sign-in. `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` are the Google OAuth credentials.
+4. Deploy. The build applies migrations and creates the one library settings row when the database has none. Existing library settings are left untouched.
 
 ## Tech
 

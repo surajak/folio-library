@@ -416,7 +416,7 @@ export const es: Messages = {
     resetNow: "Restablecer la demo ahora",
     resetTitle: "¿Restablecer todos los datos de demostración?",
     resetBody:
-      "Todas las bibliotecas vuelven al catálogo, préstamos, multas y listas de espera de ejemplo. Se pierden los cambios y se eliminan las personas añadidas por los administradores.",
+      "Esta biblioteca vuelve al catálogo, préstamos, multas y listas de espera de ejemplo. Se pierden los cambios y se eliminan las personas añadidas por los administradores.",
     reset: "Restablecer",
   },
   activityPage: {
@@ -619,10 +619,10 @@ export const es: Messages = {
     feature1: "Préstamos, devoluciones, renovaciones y listas de espera, con vencimientos",
     feature2: "Búsqueda en lenguaje natural y recomendaciones personalizadas",
     feature3: "Añade libros escaneando un código de barras o escribiendo un ISBN",
-    feature4: "Roles de administrador, bibliotecario y socio, por biblioteca",
-    feature5: "Varias bibliotecas, cada una con su catálogo, normas y multas",
+    feature4: "Roles de administrador, bibliotecario y socio",
+    feature5: "Normas y multas configuradas para esta biblioteca",
     demoNote:
-      "Las cuentas de demostración comparten dos bibliotecas de ejemplo: pide prestado, devuelve y edita con libertad. Todo vuelve a los datos de ejemplo cada noche a las 04:00 UTC.",
+      "Las cuentas de demostración comparten esta biblioteca de ejemplo: pide prestado, devuelve y edita con libertad. Todo vuelve a los datos de ejemplo cada noche a las 04:00 UTC.",
   },
   conditions: {
     new: "Nuevo",
@@ -757,9 +757,7 @@ export const es: Messages = {
     csvRow: "Fila {row}: {error}",
     imported: { one: "{count} libro importado con {copies} ejemplares", other: "{count} libros importados con {copies} ejemplares" },
     importedSkipped: { one: "{message} ({count} fila omitida: {errors})", other: "{message} ({count} filas omitidas: {errors})" },
-    switched: "Ahora estás en {library}",
     settingsSaved: "Ajustes guardados. Los nuevos préstamos siguen estas normas; los vencimientos existentes no cambian.",
-    libraryCreated: "{library} está lista. Añade libros a su catálogo para empezar.",
     demoRestored: "Datos de demostración restaurados.",
     reviewSaved: "¡Gracias por tu reseña!",
     reviewRemoved: "Reseña eliminada",
@@ -823,7 +821,6 @@ export const es: Messages = {
       other: "{member} importó {count} libros ({copies} ejemplares) desde un CSV",
     },
     librarySettings: "{member} actualizó las normas (préstamos de {days} días, {books} libros, {renewals} renovaciones)",
-    libraryCreate: "{member} abrió {library}",
     userRole: "{member} cambió el rol de {person} a {role}",
     userJoin: "{member} añadió a {person} ({role})",
     userInvite: "{member} invitó a {email} como {role} a {library}",

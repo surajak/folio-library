@@ -416,7 +416,7 @@ export const it: Messages = {
     resetNow: "Ripristina subito la demo",
     resetTitle: "Ripristinare tutti i dati demo?",
     resetBody:
-      "Ogni biblioteca torna al catalogo, ai prestiti, alle multe e alle liste d'attesa di esempio. Le modifiche vanno perse e le persone aggiunte dagli amministratori vengono rimosse.",
+      "Questa biblioteca torna al catalogo, ai prestiti, alle multe e alle liste d'attesa di esempio. Le modifiche vanno perse e le persone aggiunte dagli amministratori vengono rimosse.",
     reset: "Ripristina",
   },
   activityPage: {
@@ -619,10 +619,10 @@ export const it: Messages = {
     feature1: "Prestiti, restituzioni, rinnovi e liste d'attesa, con scadenze",
     feature2: "Ricerca in linguaggio naturale e consigli personalizzati",
     feature3: "Aggiungi libri scansionando un codice a barre o digitando un ISBN",
-    feature4: "Ruoli di amministratore, bibliotecario e iscritto, per biblioteca",
-    feature5: "Più biblioteche, ciascuna con il suo catalogo, le sue regole e le sue multe",
+    feature4: "Ruoli di amministratore, bibliotecario e iscritto",
+    feature5: "Regole e multe configurate per questa biblioteca",
     demoNote:
-      "Gli account demo condividono due biblioteche di esempio: prendi in prestito, restituisci e modifica liberamente. Ogni notte alle 04:00 UTC tutto torna ai dati di esempio.",
+      "Gli account demo condividono questa biblioteca di esempio: prendi in prestito, restituisci e modifica liberamente. Ogni notte alle 04:00 UTC tutto torna ai dati di esempio.",
   },
   conditions: {
     new: "Nuovo",
@@ -757,9 +757,7 @@ export const it: Messages = {
     csvRow: "Riga {row}: {error}",
     imported: { one: "{count} libro importato con {copies} copie", other: "{count} libri importati con {copies} copie" },
     importedSkipped: { one: "{message} ({count} riga saltata: {errors})", other: "{message} ({count} righe saltate: {errors})" },
-    switched: "Ora sei presso {library}",
     settingsSaved: "Impostazioni salvate. I nuovi prestiti seguono queste regole; le scadenze esistenti non cambiano.",
-    libraryCreated: "{library} è pronta. Aggiungi libri al suo catalogo per iniziare.",
     demoRestored: "Dati demo ripristinati.",
     reviewSaved: "Grazie per la tua recensione!",
     reviewRemoved: "Recensione rimossa",
@@ -823,7 +821,6 @@ export const it: Messages = {
       other: "{member} ha importato {count} libri ({copies} copie) da un CSV",
     },
     librarySettings: "{member} ha aggiornato le regole (prestiti di {days} giorni, {books} libri, {renewals} rinnovi)",
-    libraryCreate: "{member} ha aperto {library}",
     userRole: "{member} ha cambiato il ruolo di {person} in {role}",
     userJoin: "{member} ha aggiunto {person} ({role})",
     userInvite: "{member} ha invitato {email} come {role} a {library}",

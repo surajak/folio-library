@@ -52,6 +52,15 @@ describe("translations", () => {
     });
   }
 
+  it("has no message key for library switching, multiple libraries or a library chooser", () => {
+    const banned = /(switch|chooser|multiple.?libraries|other.?libraries|library.?switch|libraries)/i;
+    for (const locale of LOCALES) {
+      for (const key of Object.keys(flatten(MESSAGES[locale] as unknown as Tree))) {
+        expect(key, `${locale}:${key}`).not.toMatch(banned);
+      }
+    }
+  });
+
   it("picks the visitor's language from Accept-Language", () => {
     expect(negotiateLocale("fr-CA,fr;q=0.9,en;q=0.8")).toBe("fr");
     expect(negotiateLocale("de-DE,de;q=0.9,it;q=0.5")).toBe("it");
