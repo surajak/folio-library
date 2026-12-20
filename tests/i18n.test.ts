@@ -22,6 +22,17 @@ const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1
 describe("translations", () => {
   const en = flatten(MESSAGES.en as unknown as Tree);
 
+  it("defines the invitation keys in English", () => {
+    const keys = [
+      "nav.invitations", "invitations.title", "invitations.email", "invitations.role",
+      "invitations.status", "invitations.expires", "invitations.create", "invitations.revoke",
+      "invitations.empty", "invitations.created", "invitations.revoked", "invitations.reissueHint",
+      "activity.userInvite", "activity.userInviteRevoke", "activity.userInviteClaim",
+      "errors.inviteExists", "errors.inviteNotFound",
+    ];
+    for (const key of keys) expect(Object.keys(en)).toContain(key);
+  });
+
   for (const locale of LOCALES.filter((l) => l !== "en")) {
     it(`${locale} has every English message, with the same placeholders`, () => {
       const other = flatten(MESSAGES[locale] as unknown as Tree);

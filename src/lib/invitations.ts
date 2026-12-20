@@ -13,16 +13,13 @@ const EXPIRY_MS = 7 * DAY;
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 
-/**
- * The invitation activity/error keys are registered by the invitations UI task. Cast at this
- * boundary so this module typechecks before those dictionaries land; no behaviour depends on it.
- */
-function audit(key: string, params?: Parameters<typeof activityText>[1]) {
-  return activityText(key as MessageKey, params);
+/** Invitation activity and error keys are registered in the typed dictionaries. */
+function audit(key: MessageKey, params?: Parameters<typeof activityText>[1]) {
+  return activityText(key, params);
 }
 
-function inviteError(key: string): AppError {
-  return new AppError(key as MessageKey);
+function inviteError(key: MessageKey): AppError {
+  return new AppError(key);
 }
 
 function auditParams(member: string | null, email: string, role: Role, library: string | null) {
