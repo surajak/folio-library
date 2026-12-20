@@ -10,6 +10,7 @@ import { BookCover } from "@/components/book-cover";
 import { LoginCard } from "./login-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { getI18n } from "@/i18n/server";
+import { isDemoMode } from "@/lib/mode";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -56,11 +57,11 @@ export default async function LoginPage() {
           <LanguageSwitcher withLabel />
         </div>
         <Logo href="/login" className="lg:hidden" />
-        <LoginCard />
+        <LoginCard isDemoMode={isDemoMode} />
         <Link href="/catalog" className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline">
           <LibrarySquare className="size-4" /> {t("login.browsePublic")}
         </Link>
-        <p className="max-w-sm text-center text-xs text-muted-foreground">{t("login.demoNote")}</p>
+        {isDemoMode && <p className="max-w-sm text-center text-xs text-muted-foreground">{t("login.demoNote")}</p>}
       </section>
     </div>
   );

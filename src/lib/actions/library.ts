@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { DEMO_MODE } from "@/auth";
+import { MODE, assertDemoOnly } from "@/lib/mode";
 import { getDb } from "@/lib/db/client";
 import { activity, libraries, memberships, notifications } from "@/lib/db/schema";
 import { seed } from "@/lib/db/seed";
@@ -90,9 +90,9 @@ export async function createLibrary(input: z.input<typeof newLibraryInput>) {
 
 /** Demo only: restore the sample data (the nightly job does the same). */
 export async function resetDemoData() {
+  assertDemoOnly("resetDemoData", MODE);
   return run(async () => {
     await authorize("settings:manage");
-    if (!DEMO_MODE) throw new ActionError("errors.resetOff");
     const db = await getDb();
     await seed(db, { reset: true });
     (await cookies()).delete(LIBRARY_COOKIE);

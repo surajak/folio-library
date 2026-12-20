@@ -10,6 +10,7 @@ import { authorize } from "@/lib/session";
 import { personInput } from "@/lib/validation";
 import { getI18n } from "@/i18n/server";
 import { activityText, keyParam } from "@/i18n/stored";
+import { MODE, assertDemoOnly } from "@/lib/mode";
 import { run } from "./result";
 
 const reviewInput = z.object({
@@ -85,6 +86,7 @@ export async function setUserRole(userId: string, role: string) {
  * created for their email, so staff can lend to them at the desk. Only demo accounts can sign in.
  */
 export async function addPerson(input: z.input<typeof personInput>) {
+  assertDemoOnly("addPerson", MODE);
   return run(async () => {
     const admin = await authorize("users:manage");
     const data = personInput.parse(input);

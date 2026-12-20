@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { and, eq, lt } from "drizzle-orm";
-import { DEMO_MODE } from "@/auth";
+import { isDemoMode } from "@/lib/mode";
 import { getDb } from "@/lib/db/client";
 import { holds } from "@/lib/db/schema";
 import { seed } from "@/lib/db/seed";
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   const db = await getDb();
   const result: Record<string, unknown> = {};
 
-  if (DEMO_MODE && process.env.DEMO_RESET !== "false") {
+  if (isDemoMode && process.env.DEMO_RESET !== "false") {
     result.demoReset = await seed(db, { reset: true });
   }
 

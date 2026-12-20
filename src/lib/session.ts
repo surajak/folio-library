@@ -60,10 +60,12 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   };
 });
 
-/** For pages: redirect to the login page when signed out. */
+/** For pages: redirect signed-out users to login and uninvited users to no-access. */
 export async function requireUser(): Promise<CurrentUser> {
+  const session = await auth();
+  if (!session) redirect("/login");
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/no-access");
   return user;
 }
 
