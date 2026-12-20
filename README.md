@@ -45,7 +45,7 @@ Open http://localhost:3000 and pick a demo account. Without a `DATABASE_URL`, th
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Run the 60 automated tests |
+| `npm test` | Run the automated tests |
 | `npm run lint` / `npm run typecheck` | Static checks |
 | `npm run build && npm start` | Production build |
 | `npm run db:reset` | Wipe and reload the sample data (stop the dev server first) |

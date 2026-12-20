@@ -13,13 +13,18 @@ vi.mock("@/lib/db/client", async () => {
   return { getDb: () => db };
 });
 vi.mock("@/lib/session", () => ({ authorize: vi.fn() }));
+vi.mock("@/i18n/server", () => ({
+  getI18n: async () => ({ tk: (key: string) => key, t: (key: string) => key }),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { getDb } from "@/lib/db/client";
 import { revalidatePath } from "next/cache";
 import { activity, invitations, users } from "@/lib/db/schema";
-import { createInvitationAction } from "@/lib/actions/invitations";
+import { createInvitationAction, revokeInvitationAction } from "@/lib/actions/invitations";
 import { authorize, type CurrentUser } from "@/lib/session";
+import { AppError } from "@/lib/errors";
+import { createInvitation } from "@/lib/invitations";
 import { makeLibrary, makeUser } from "./helpers/db";
 
 describe("invitation input", () => {
@@ -61,5 +66,88 @@ describe("createInvitationAction", () => {
     const [audit] = await db.select().from(activity).where(eq(activity.action, "user.invite"));
     expect(audit.subjectUserId).toBe(invitee.id);
     expect(revalidatePath).toHaveBeenCalledWith("/invitations");
+  }, TIMEOUT);
+  it("reuses an existing user row when creating an invitation", async () => {
+    const db = await getDb();
+    const lib = await makeLibrary(db);
+    const admin = await makeUser(db, lib.id, "admin");
+    const [existingUser] = await db.insert(users).values({ email: "existing-invitee@example.com" }).returning();
+    vi.mocked(authorize).mockResolvedValue({
+      id: admin.id,
+      name: admin.name ?? admin.email,
+      email: admin.email,
+      image: null,
+      role: "admin",
+      library: lib,
+      libraries: [],
+    } satisfies CurrentUser);
+
+    const result = await createInvitationAction({ email: " Existing-Invitee@Example.com ", role: "member" });
+
+    expect(result.ok).toBe(true);
+    const matchingUsers = await db.select().from(users).where(eq(users.email, existingUser.email));
+    expect(matchingUsers).toHaveLength(1);
+    const [invite] = await db.select().from(invitations).where(eq(invitations.email, existingUser.email));
+    const [audit] = await db.select().from(activity).where(eq(activity.subjectUserId, existingUser.id));
+    expect(invite).toBeDefined();
+    expect(audit.action).toBe("user.invite");
+  }, TIMEOUT);
+  it("denies invitation creation for a caller without users:manage", async () => {
+    const db = await getDb();
+    const lib = await makeLibrary(db);
+    const member = await makeUser(db, lib.id, "member");
+    const caller: CurrentUser = {
+      id: member.id,
+      name: member.name ?? member.email,
+      email: member.email,
+      image: null,
+      role: "member",
+      library: lib,
+      libraries: [],
+    };
+    vi.mocked(authorize).mockImplementation(async (permission) => {
+      if (permission === "users:manage" && caller.role !== "admin") throw new AppError("errors.noPermission");
+      return caller;
+    });
+
+    const result = await createInvitationAction({ email: "denied-create@example.com", role: "member" });
+
+    expect(result.ok).toBe(false);
+    expect(authorize).toHaveBeenCalledWith("users:manage");
+    expect(await db.select().from(users).where(eq(users.email, "denied-create@example.com"))).toHaveLength(0);
+    expect(await db.select().from(invitations).where(eq(invitations.email, "denied-create@example.com"))).toHaveLength(0);
+  }, TIMEOUT);
+  it("denies invitation revocation for a caller without users:manage", async () => {
+    const db = await getDb();
+    const lib = await makeLibrary(db);
+    const admin = await makeUser(db, lib.id, "admin");
+    const invite = await createInvitation(db, {
+      libraryId: lib.id,
+      email: "denied-revoke@example.com",
+      role: "member",
+      createdBy: admin.id,
+    });
+    const member = await makeUser(db, lib.id, "member");
+    const caller: CurrentUser = {
+      id: member.id,
+      name: member.name ?? member.email,
+      email: member.email,
+      image: null,
+      role: "member",
+      library: lib,
+      libraries: [],
+    };
+    vi.mocked(authorize).mockImplementation(async (permission) => {
+      if (permission === "users:manage" && caller.role !== "admin") throw new AppError("errors.noPermission");
+      return caller;
+    });
+
+    const result = await revokeInvitationAction(invite.id);
+
+    expect(result.ok).toBe(false);
+    expect(authorize).toHaveBeenCalledWith("users:manage");
+    const [unchanged] = await db.select().from(invitations).where(eq(invitations.id, invite.id));
+    expect(unchanged.status).toBe("active");
+    expect(await db.select().from(activity).where(eq(activity.action, "user.inviteRevoke"))).toHaveLength(0);
   }, TIMEOUT);
 });

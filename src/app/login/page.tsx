@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { BookOpenCheck, Building2, LibrarySquare, Sparkles, ScanBarcode, ShieldCheck } from "lucide-react";
-import { getCurrentUser } from "@/lib/session";
+import { auth } from "@/auth";
+import { requireUser } from "@/lib/session";
 import { getDb } from "@/lib/db/client";
 import { searchBooks } from "@/lib/library";
 import { defaultLibrary } from "@/lib/tenancy";
@@ -18,7 +19,10 @@ export async function generateMetadata() {
 }
 
 export default async function LoginPage() {
-  if (await getCurrentUser()) redirect("/dashboard");
+  if (await auth()) {
+    await requireUser();
+    redirect("/dashboard");
+  }
   const { t } = await getI18n();
   const lib = await defaultLibrary(await getDb());
   const featured = lib ? (await searchBooks({ libraryId: lib.id, sort: "popular", limit: 12 })).filter((b) => b.coverUrl).slice(0, 5) : [];

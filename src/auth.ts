@@ -61,6 +61,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Auth.js issues a fresh random id for every OAuth sign-in (no adapter), so the
         // database row resolved from the email is the only identity that counts.
         const userId = await resolveSignInUser(db, { email: user.email, name: user.name, image: user.image });
+        // Uninvited verified users may sign in, but receive no database identity or access.
+        if (!userId) return true;
         // Grant the first admin or claim invitations; any failure blocks the sign-in.
         await completeSignIn(db, {
           email: normalizeEmail(user.email),
@@ -83,12 +85,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           if (!user.email) return null;
           const db = await getDb();
           const userId = await resolveSignInUser(db, { email: user.email, name: user.name, image: user.image });
-          await completeSignIn(db, {
-            email: normalizeEmail(user.email),
-            userId,
-            emailVerified: true,
-          });
-          token.uid = userId;
+          if (userId) {
+            await completeSignIn(db, {
+              email: normalizeEmail(user.email),
+              userId,
+              emailVerified: true,
+            });
+            token.uid = userId;
+          } else {
+            delete token.uid;
+          }
         } else {
           // Demo: authorize already returned the database row's id.
           token.uid = user.id;
@@ -96,9 +102,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.provider = account.provider;
       }
       // Sessions from any other provider (e.g. the old GitHub sign-in, or the wrong mode's provider)
-      // are no longer valid. The account itself is checked against the database on every request
-      // in getCurrentUser().
-      return token.uid && token.provider === ACTIVE_PROVIDER ? token : null;
+      // are no longer valid. Users without a database identity get a session but no access;
+      // getCurrentUser() still requires a real users row and library membership.
+      return token.provider === ACTIVE_PROVIDER ? token : null;
     },
     session({ session, token }) {
       if (token.uid) session.user.id = token.uid;
