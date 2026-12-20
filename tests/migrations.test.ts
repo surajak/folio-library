@@ -35,10 +35,59 @@ describe("migrations", () => {
       `select table_name from information_schema.tables where table_schema = 'public' and table_name = 'memberships'`,
     )).toEqual([]);
 
-    expect(await one<{ n: number }>(`select count(*)::int as n from loans`)).toEqual([{ n: 1 }]);
-    expect(await one<{ n: number }>(`select count(*)::int as n from fines`)).toEqual([{ n: 1 }]);
-    expect(await one<{ n: number }>(`select count(*)::int as n from holds`)).toEqual([{ n: 1 }]);
-    expect(await one<{ n: number }>(`select count(*)::int as n from activity`)).toEqual([{ n: 1 }]);
+    expect(await one<{ id: string; name: string }>(`select id, name from libraries`)).toEqual([
+      { id: "10000000-0000-0000-0000-000000000001", name: "Retained Library" },
+    ]);
+    expect(await one<{ id: string; library_id: string }>(`select id, library_id from books order by id`)).toEqual([
+      { id: "40000000-0000-0000-0000-000000000001", library_id: "10000000-0000-0000-0000-000000000001" },
+    ]);
+    expect(await one<{ id: string; book_id: string; book_library_id: string | null }>(
+      `select c.id, c.book_id, b.library_id as book_library_id from copies c left join books b on b.id = c.book_id order by c.id`,
+    )).toEqual([
+      { id: "50000000-0000-0000-0000-000000000001", book_id: "40000000-0000-0000-0000-000000000001", book_library_id: "10000000-0000-0000-0000-000000000001" },
+      { id: "50000000-0000-0000-0000-000000000003", book_id: "40000000-0000-0000-0000-000000000001", book_library_id: "10000000-0000-0000-0000-000000000001" },
+    ]);
+    expect(await one<{ id: string; library_id: string; book_id: string; copy_id: string; book_library_id: string | null; copy_book_id: string | null }>(
+      `select l.id, l.library_id, l.book_id, l.copy_id, b.library_id as book_library_id, c.book_id as copy_book_id from loans l left join books b on b.id = l.book_id left join copies c on c.id = l.copy_id order by l.id`,
+    )).toEqual([{
+      id: "60000000-0000-0000-0000-000000000001",
+      library_id: "10000000-0000-0000-0000-000000000001",
+      book_id: "40000000-0000-0000-0000-000000000001",
+      copy_id: "50000000-0000-0000-0000-000000000001",
+      book_library_id: "10000000-0000-0000-0000-000000000001",
+      copy_book_id: "40000000-0000-0000-0000-000000000001",
+    }]);
+    expect(await one<{ id: string; library_id: string; loan_id: string | null; loan_library_id: string | null }>(
+      `select f.id, f.library_id, f.loan_id, l.library_id as loan_library_id from fines f left join loans l on l.id = f.loan_id order by f.id`,
+    )).toEqual([{
+      id: "70000000-0000-0000-0000-000000000001",
+      library_id: "10000000-0000-0000-0000-000000000001",
+      loan_id: "60000000-0000-0000-0000-000000000001",
+      loan_library_id: "10000000-0000-0000-0000-000000000001",
+    }]);
+    expect(await one<{ id: string; library_id: string; book_id: string; book_library_id: string | null }>(
+      `select h.id, h.library_id, h.book_id, b.library_id as book_library_id from holds h left join books b on b.id = h.book_id order by h.id`,
+    )).toEqual([{
+      id: "80000000-0000-0000-0000-000000000001",
+      library_id: "10000000-0000-0000-0000-000000000001",
+      book_id: "40000000-0000-0000-0000-000000000001",
+      book_library_id: "10000000-0000-0000-0000-000000000001",
+    }]);
+    expect(await one<{ id: string; library_id: string; book_id: string | null; book_library_id: string | null }>(
+      `select a.id, a.library_id, a.book_id, b.library_id as book_library_id from activity a left join books b on b.id = a.book_id order by a.id`,
+    )).toEqual([{
+      id: "90000000-0000-0000-0000-000000000001",
+      library_id: "10000000-0000-0000-0000-000000000001",
+      book_id: "40000000-0000-0000-0000-000000000001",
+      book_library_id: "10000000-0000-0000-0000-000000000001",
+    }]);
+    expect(await one<{ id: string; book_id: string; book_library_id: string | null }>(
+      `select r.id, r.book_id, b.library_id as book_library_id from reviews r left join books b on b.id = r.book_id order by r.id`,
+    )).toEqual([{
+      id: "a0000000-0000-0000-0000-000000000001",
+      book_id: "40000000-0000-0000-0000-000000000001",
+      book_library_id: "10000000-0000-0000-0000-000000000001",
+    }]);
 
     await db.close();
   });
