@@ -12,9 +12,10 @@
  */
 import "dotenv/config";
 import path from "node:path";
+// Imported first so an invalid FOLIO_MODE throws before any database module is even loaded.
+import { isDemoMode, isProduction, productionConfig } from "../src/lib/mode";
 import { ensureInitialLibrary } from "../src/lib/bootstrap";
 import { getDb } from "../src/lib/db/client";
-import { isDemoMode, isProduction, productionConfig } from "../src/lib/mode";
 
 async function main() {
   const reset = process.argv.includes("--reset");

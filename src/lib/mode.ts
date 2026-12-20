@@ -1,9 +1,44 @@
 /**
  * The single mode switch. No other module reads `FOLIO_MODE` directly.
- * Unset defaults to `demo` so local work keeps the one-click demo login.
+ *
+ * Only the exact strings "demo" and "production" are accepted. Anything else throws at
+ * module load, so a typo cannot silently downgrade a production deploy to the demo — which
+ * would expose demo login, skip production config validation, and seed demo data into
+ * whatever `DATABASE_URL` points at.
+ *
+ * An unset value means "demo", and only off Vercel, so local work keeps the one-click demo
+ * login. On Vercel the mode must be stated explicitly and must be "production": falling back
+ * to demo there is never acceptable.
  */
-export const MODE: "demo" | "production" =
-  process.env.FOLIO_MODE === "production" ? "production" : "demo";
+export type Mode = "demo" | "production";
+
+/** Resolve the mode from an env source. Pure, so every case is testable. */
+export function resolveMode(env: Record<string, string | undefined>): Mode {
+  const raw = env.FOLIO_MODE;
+  const onVercel = Boolean(env.VERCEL);
+
+  if (raw === undefined) {
+    if (onVercel) {
+      throw new Error(
+        'FOLIO_MODE must be explicitly set to "production" on Vercel; refusing to fall back to demo mode.',
+      );
+    }
+    return "demo";
+  }
+
+  if (raw !== "demo" && raw !== "production") {
+    throw new Error(`Invalid FOLIO_MODE ${JSON.stringify(raw)}: must be exactly "demo" or "production".`);
+  }
+
+  if (onVercel && raw !== "production") {
+    throw new Error(`FOLIO_MODE must be "production" on Vercel; got ${JSON.stringify(raw)}.`);
+  }
+
+  return raw;
+}
+
+/** Evaluated at import time so a bad value fails before any database, migration or seed work. */
+export const MODE: Mode = resolveMode(process.env);
 
 export const isProduction = MODE === "production";
 export const isDemoMode = MODE === "demo";
