@@ -12,7 +12,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const DUE_SOON_DAYS = 2;
 
 type Executor = Pick<DB, "insert">;
-export type NewNotification = Omit<typeof notifications.$inferInsert, "id" | "createdAt" | "readAt" | "emailedAt" | "title" | "body" | "i18n"> & {
+export type NewNotification = Omit<typeof notifications.$inferInsert, "id" | "readAt" | "emailedAt" | "title" | "body" | "i18n"> & {
   title: StoredText;
   body: StoredText;
 };
@@ -58,6 +58,7 @@ export async function generateReminders(db: DB, now = new Date()) {
             ? stored("notify.dueSoon.bodyFine", { library: lib.name, amount: { cents: lib.finePerDayCents, currency: lib.currency } })
             : stored("notify.dueSoon.body", { library: lib.name }),
           href,
+          createdAt: now,
           dedupeKey: `due_soon:${loan.id}:${loan.dueAt.toISOString().slice(0, 10)}`,
         });
         if (row) created++;
@@ -74,6 +75,7 @@ export async function generateReminders(db: DB, now = new Date()) {
             ? stored("notify.overdue.bodyFine", { library: lib.name, amount: { cents: fine, currency: lib.currency } })
             : stored("notify.overdue.body", { library: lib.name }),
           href,
+          createdAt: now,
           dedupeKey: `overdue:${loan.id}:${loan.dueAt.toISOString().slice(0, 10)}:w${week}`,
         });
         if (row) created++;

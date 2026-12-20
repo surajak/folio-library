@@ -149,3 +149,107 @@ Route (app)
 
 ƒ  (Dynamic)  server-rendered on demand
 ```
+
+## Follow-up correction: deterministic demo seed timestamps
+
+### Changes
+- Replaced live `Date.now()` in `src/demo/seed.ts` with fixed base timestamp `2026-12-21T00:00:00.000Z`; kept RNG seed `42`.
+- Derived relative seed dates from the fixed base and supplied deterministic timestamps for users, copies, and notifications that previously used database defaults.
+- Passed reminder-generation time into reminder notification rows, so seeded reminders use the same fixed clock.
+- Added a PGlite test checking fixed library, user, copy, and notification timestamps. The timestamp assertion fails if live `Date.now()` returns.
+- Scanned `src/demo/*.ts` for `Date.now`, zero-argument `new Date()`, and `performance.now`; found no matches.
+- Left `src/demo/person.ts` role behavior unchanged per ruling R10.
+
+### TDD evidence
+- RED: `npx vitest run tests/demo-isolation.test.ts` failed because the library timestamp came from live `Date.now()` instead of the expected fixed date.
+- GREEN: final targeted suite passed with 10 tests.
+
+### Verification commands and output
+
+`npx vitest run tests/demo-isolation.test.ts`
+```text
+ RUN  v5.1.1 D:/Projects/FolioLibrary
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  00:44:58
+   Duration  8.65s (tests 81%, import 15%, transform 5%)
+```
+
+`npm test`
+```text
+> library-management@0.1.0 test
+> vitest run
+
+ RUN  v5.1.1 D:/Projects/FolioLibrary
+
+ Test Files  16 passed (16)
+      Tests  108 passed (108)
+   Start at  00:45:12
+   Duration  103.36s (tests 92%, import 8%)
+```
+
+`npm run typecheck`
+```text
+> library-management@0.1.0 typecheck
+> next typegen && tsc --noEmit
+
+Generating route types...
+✓ Types generated successfully
+```
+
+`npm run lint`
+```text
+> library-management@0.1.0 lint
+> eslint
+```
+
+`npm run build`
+```text
+> library-management@0.1.0 build
+> next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 142ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 64s
+  Running TypeScript ...
+  Finished TypeScript in 18.7s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/23) ...
+  Generating static pages using 3 workers (5/23)
+  Generating static pages using 3 workers (11/23)
+  Generating static pages using 3 workers (17/23)
+✓ Generating static pages using 3 workers (23/23) in 825ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /activity
+├ ƒ /api/ai
+├ ƒ /api/auth/[...nextauth]
+├ ƒ /api/books/autofill
+├ ƒ /api/books/export
+├ ƒ /api/books/search
+├ ƒ /api/cron/daily
+├ ƒ /api/reports/export
+├ ƒ /assistant
+├ ƒ /books
+├ ƒ /books/[id]
+├ ƒ /books/[id]/edit
+├ ƒ /books/new
+├ ƒ /catalog
+├ ƒ /catalog/[id]
+├ ƒ /dashboard
+├ ƒ /invitations
+├ ƒ /loans
+├ ƒ /login
+├ ƒ /members
+├ ƒ /no-access
+├ ƒ /reports
+└ ƒ /settings
+
+ƒ  (Dynamic)  server-rendered on demand
+```

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { assertDemoOnly } from "@/lib/mode";
+import { createTestDb } from "./helpers/db";
 
 const allowedImporters = [
   "scripts/db-setup.ts",
@@ -42,6 +43,26 @@ function importsDemo(file: string) {
 }
 
 describe("demo code isolation", () => {
+  it("seeds row timestamps from a fixed base time", async () => {
+    const db = await createTestDb();
+    const { seedDemo } = await import("@/demo/seed");
+    const baseTime = Date.UTC(2026, 11, 21);
+    const day = 24 * 60 * 60 * 1000;
+
+    await seedDemo(db);
+
+    const library = await db.query.libraries.findFirst();
+    const seededUsers = await db.query.users.findMany({ columns: { createdAt: true } });
+    const seededCopies = await db.query.copies.findMany({ columns: { acquiredAt: true, createdAt: true } });
+    const seededNotifications = await db.query.notifications.findMany({ columns: { createdAt: true } });
+
+    expect(library?.createdAt).toEqual(new Date(baseTime - 400 * day));
+    expect(seededUsers.every(({ createdAt }) => createdAt.getTime() === baseTime)).toBe(true);
+    expect(seededCopies.every(({ acquiredAt, createdAt }) => acquiredAt.getTime() === createdAt.getTime())).toBe(true);
+    expect(seededNotifications.length).toBeGreaterThan(0);
+    expect(seededNotifications.every(({ createdAt }) => createdAt.getTime() === baseTime)).toBe(true);
+  });
+
   it("assertDemoOnly refuses production mode", () => {
     expect(() => assertDemoOnly("demoSeed", "production")).toThrow(
       '"demoSeed" is only available in demo mode',

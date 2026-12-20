@@ -13,6 +13,8 @@ import { resetDemoData } from "./reset";
 type Meta = { isbn?: string; coverUrl?: string; pages?: number; publisher?: string };
 const META = metadata as Record<string, Meta>;
 const DAY = 24 * 60 * 60 * 1000;
+const SEED_BASE_TIMESTAMP = Date.UTC(2026, 11, 21);
+const SEED_BASE_DATE = new Date(SEED_BASE_TIMESTAMP);
 
 function rng(seed: number) {
   return () => {
@@ -29,7 +31,7 @@ export async function seedDemo(db: DB): Promise<void> {
   await resetDemoData(db);
 
   const rand = rng(42);
-  const now = Date.now();
+  const now = SEED_BASE_TIMESTAMP;
   const [library] = await db
     .insert(libraries)
     .values({
@@ -43,8 +45,8 @@ export async function seedDemo(db: DB): Promise<void> {
 
   await db
     .insert(users)
-    .values(DEMO_USERS.map((user) => ({ email: user.email, name: user.name, role: user.role, isDemo: true })))
-    .onConflictDoUpdate({ target: users.email, set: { name: sql`excluded.name`, role: sql`excluded.role`, isDemo: true } });
+    .values(DEMO_USERS.map((user) => ({ email: user.email, name: user.name, role: user.role, isDemo: true, createdAt: SEED_BASE_DATE })))
+    .onConflictDoUpdate({ target: users.email, set: { name: sql`excluded.name`, role: sql`excluded.role`, isDemo: true, createdAt: sql`excluded.created_at` } });
   const people = await db.select().from(users).where(sql`is_demo = true`);
   const byEmail = new Map(people.map((person) => [person.email, person]));
   const user = (email: string) => byEmail.get(email)!;
@@ -79,12 +81,12 @@ export async function seedDemo(db: DB): Promise<void> {
     for (let i = 0; i < seed.copies; i++) {
       const r = rand();
       const condition: CopyCondition = r < 0.12 ? "new" : r < 0.75 ? "good" : r < 0.93 ? "fair" : "poor";
-      copyRows.push({ bookId: book.id, barcode: `FOL-${String(barcode++).padStart(5, "0")}`, condition, acquiredAt: book.createdAt });
+      copyRows.push({ bookId: book.id, barcode: `FOL-${String(barcode++).padStart(5, "0")}`, condition, acquiredAt: book.createdAt, createdAt: book.createdAt });
     }
   }
   copyRows.push(
-    { bookId: insertedBooks[0].id, barcode: `FOL-${String(barcode++).padStart(5, "0")}`, condition: "damaged", status: "withdrawn", note: "Water damage" },
-    { bookId: insertedBooks[3].id, barcode: `FOL-${String(barcode++).padStart(5, "0")}`, condition: "good", status: "lost", note: "Never returned" },
+    { bookId: insertedBooks[0].id, barcode: `FOL-${String(barcode++).padStart(5, "0")}`, condition: "damaged", status: "withdrawn", note: "Water damage", acquiredAt: SEED_BASE_DATE, createdAt: SEED_BASE_DATE },
+    { bookId: insertedBooks[3].id, barcode: `FOL-${String(barcode++).padStart(5, "0")}`, condition: "good", status: "lost", note: "Never returned", acquiredAt: SEED_BASE_DATE, createdAt: SEED_BASE_DATE },
   );
   const insertedCopies = await db.insert(copies).values(copyRows).returning();
   const copiesByBook = new Map<string, (typeof insertedCopies)[number][]>();
@@ -150,7 +152,7 @@ export async function seedDemo(db: DB): Promise<void> {
     { libraryId: library.id, bookId: popular.id, userId: user("member@example.com").id, status: "waiting", createdAt: new Date(now - 3 * DAY) },
     { libraryId: library.id, bookId: popular.id, userId: user("aisha@example.com").id, status: "waiting", createdAt: new Date(now - 2 * DAY) },
   ]);
-  await notify(db, { userId: ready.userId, libraryId: library.id, kind: "hold_ready", title: stored("notify.holdReady.title", { title: popular.title }), body: stored("notify.holdReady.body", { library: library.name, date: ready.expiresAt! }), href: `/books/${popular.id}`, dedupeKey: `hold_ready:${ready.id}` });
+  await notify(db, { userId: ready.userId, libraryId: library.id, kind: "hold_ready", title: stored("notify.holdReady.title", { title: popular.title }), body: stored("notify.holdReady.body", { library: library.name, date: ready.expiresAt! }), href: `/books/${popular.id}`, createdAt: SEED_BASE_DATE, dedupeKey: `hold_ready:${ready.id}` });
 
   const reviewLines = [
     "Couldn't put it down. Finished it in a weekend.", "Slow start, but the last third is fantastic.",
