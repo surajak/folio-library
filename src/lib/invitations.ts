@@ -1,4 +1,5 @@
-import "server-only";
+// Deliberately not marked "server-only": src/lib/bootstrap.ts consumes grantFirstAdmin from
+// CLI scripts (scripts/db-setup.ts, scripts/admin-grant.ts), where the marker throws under tsx.
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { activity, invitations, libraries, memberships, users, type Invitation, type Role } from "@/lib/db/schema";

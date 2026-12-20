@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "db:setup": "tsx scripts/db-setup.ts",
-    "db:reset": "tsx scripts/db-setup.ts --reset"
+    "db:reset": "tsx scripts/db-setup.ts --reset",
+    "admin:grant": "tsx scripts/admin-grant.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
