@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db/client";
 import { users, type Role } from "@/lib/db/schema";
 import { DEMO_LOGINS } from "@/lib/db/seed";
 import { completeSignIn, normalizeEmail } from "@/lib/invitations";
+import { resolveSignInUser } from "@/lib/sign-in-user";
 import { isDemoMode, isProduction, productionConfig } from "@/lib/mode";
 
 /**
@@ -54,13 +55,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // Demo sign-in is untouched; only Google goes through onboarding.
       if (account?.provider !== "google") return true;
       // An unverified Google email grants nothing, not even the bootstrap admin.
-      // `user.id` is always set for OAuth users; the check only narrows the union type.
-      if (!user.id || !user.email || profile?.email_verified !== true) return false;
+      if (!user.email || profile?.email_verified !== true) return false;
       try {
+        const db = await getDb();
+        // Auth.js issues a fresh random id for every OAuth sign-in (no adapter), so the
+        // database row resolved from the email is the only identity that counts.
+        const userId = await resolveSignInUser(db, { email: user.email, name: user.name, image: user.image });
         // Grant the first admin or claim invitations; any failure blocks the sign-in.
-        await completeSignIn(await getDb(), {
+        await completeSignIn(db, {
           email: normalizeEmail(user.email),
-          userId: user.id,
+          userId,
           emailVerified: true,
         });
         return true;
@@ -69,10 +73,26 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return false;
       }
     },
-    jwt({ token, user, account }) {
+    async jwt({ token, user, account }) {
       if (user && account) {
-        // Sign-in: store who it is and how they signed in.
-        token.uid = user.id;
+        if (account.provider === "google") {
+          // Sign-in: resolve the database user (Auth.js's id is random per sign-in) and
+          // re-run onboarding. Both are idempotent, so this pass is a no-op when the
+          // signIn callback above already did it; `token.uid` must be the database id,
+          // because getCurrentUser() resolves the account by `users.id`.
+          if (!user.email) return null;
+          const db = await getDb();
+          const userId = await resolveSignInUser(db, { email: user.email, name: user.name, image: user.image });
+          await completeSignIn(db, {
+            email: normalizeEmail(user.email),
+            userId,
+            emailVerified: true,
+          });
+          token.uid = userId;
+        } else {
+          // Demo: authorize already returned the database row's id.
+          token.uid = user.id;
+        }
         token.provider = account.provider;
       }
       // Sessions from any other provider (e.g. the old GitHub sign-in, or the wrong mode's provider)
