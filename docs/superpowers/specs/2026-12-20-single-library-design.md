@@ -1,7 +1,7 @@
 # Single-library Folio, isolated demo
 
 Date: 2026-12-20
-Status: revised design, supersedes the multi-library assumptions in `2026-12-20-library-auth-onboarding-design.md`
+Status: approved 2026-12-20, including the destructive step 3 deletion, which the human partner confirmed explicitly. Supersedes the multi-library assumptions in `2026-12-20-library-auth-onboarding-design.md`.
 Builds on: branch `feature/google-auth`, PR #1, commits through `56616c0`
 
 ## Intent and why
