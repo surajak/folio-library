@@ -35,12 +35,29 @@ const escapeHtml = (value: string) =>
 
 const capitalise = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
+const isAbsoluteHttpUrl = (value: string) => {
+  try {
+    const url = new URL(value);
+    return Boolean(url.host) && (url.protocol === "http:" || url.protocol === "https:");
+  } catch {
+    return false;
+  }
+};
+
 export function buildInvitationEmail(data: InvitationEmailData) {
   const t = translatorFor("en");
   const library = data.libraryName || "the library";
   const inviter = data.inviterName || "a library admin";
   const role = capitalise(t.tk(`roles.${data.role}`));
-  const expiryDate = t.date(data.expiresAt, "medium");
+  const expiryDate = new Intl.DateTimeFormat(t.tag, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(data.expiresAt);
   const invitedDate = t.date(data.invitedAt, "medium");
   const recipientLocalPart = data.recipientEmail.split("@")[0] || "there";
   const greetingName = capitalise(recipientLocalPart);
@@ -142,6 +159,14 @@ export function buildInvitationEmail(data: InvitationEmailData) {
 
 export async function sendInvitationEmail(db: DB, invite: Invitation): Promise<boolean> {
   try {
+    const appUrl = process.env.APP_URL?.trim();
+    const productionUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+    const baseUrl = (appUrl || (productionUrl ? `https://${productionUrl}` : "")).replace(/\/+$/, "");
+    if (!isAbsoluteHttpUrl(baseUrl)) {
+      console.error("Invitation email skipped: APP_URL or VERCEL_PROJECT_PRODUCTION_URL must be an absolute URL");
+      return false;
+    }
+
     const [inviter] = await db
       .select({ name: users.name, email: users.email })
       .from(users)
@@ -149,16 +174,13 @@ export async function sendInvitationEmail(db: DB, invite: Invitation): Promise<b
       .limit(1);
     const library = await getLibrarySettings(db);
     const books = await searchBooks({ sort: "popular", limit: 12 });
-    const appUrl = process.env.APP_URL?.trim();
-    const productionUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
-    const baseUrl = (appUrl || (productionUrl ? `https://${productionUrl}` : "")).replace(/\/+$/, "");
     const message = buildInvitationEmail({
       libraryName: library?.name ?? "",
       inviterName: inviter?.name?.trim() || inviter?.email || "",
       role: invite.role,
       invitedAt: invite.createdAt,
       expiresAt: invite.expiresAt,
-      joinUrl: baseUrl ? `${baseUrl}/login` : "",
+      joinUrl: `${baseUrl}/login`,
       covers: books
         .filter((book) => book.coverUrl)
         .slice(0, 5)

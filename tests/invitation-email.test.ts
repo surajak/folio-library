@@ -120,7 +120,9 @@ describe("buildInvitationEmail", () => {
     expect(m.subject).toContain("KTPS Library");
     expect(m.subject).toContain("Member");
     expect(m.preview).toContain("Suraj Mehta");
-    expect(m.text).toContain("Accept by");
+    expect(m.preview).toContain("Dec 28, 2026, 10:00 AM UTC");
+    expect(m.text).toContain("Accept by: Dec 28, 2026, 10:00 AM UTC");
+    expect(m.html).toContain("Dec 28, 2026, 10:00 AM UTC");
     expect(m.text).toContain("https://library.ktps.org/login");
   });
 
@@ -133,9 +135,13 @@ describe("buildInvitationEmail", () => {
     expect(m.html).toContain("Suraj Mehta");
   });
 
-  it("uses the exact expiry value and no recomputed seven-day window", () => {
+  it("shows exact expiry date, time and timezone without recomputing the deadline", () => {
     const m = buildInvitationEmail({ ...base, expiresAt: new Date("2027-01-15T10:00:00Z") });
-    expect(m.text).toContain("15");
+    const deadline = "Jan 15, 2027, 10:00 AM UTC";
+    expect(m.preview).toContain(deadline);
+    expect(m.text).toContain(`Accept by: ${deadline}`);
+    expect(m.text).toContain(`expires on ${deadline}`);
+    expect(m.html).toContain(deadline);
     expect(m.text).not.toContain("28 Dec 2026");
   });
 
@@ -169,17 +175,25 @@ describe("sendInvitationEmail", () => {
     expect(html.match(/aria-hidden="true"/g)).toHaveLength(4);
   });
 
-  it("omits the join link when neither public URL is configured", async () => {
+  it("does not send when neither public URL is configured", async () => {
     delete process.env.APP_URL;
     delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
     const db = configureSenderMocks();
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(true);
-    const message = vi.mocked(sendEmail).mock.calls[0]?.[0];
-    expect(message?.text).not.toContain("Sign in to join:");
-    expect(message?.text).toContain("Sign in with the Google account matching this email address.");
-    expect(message?.html).not.toContain("<a href=");
-    expect(message?.html).not.toContain("/login");
+    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(false);
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(
+      "Invitation email skipped: APP_URL or VERCEL_PROJECT_PRODUCTION_URL must be an absolute URL",
+    );
+  });
+
+  it("does not send when APP_URL is relative", async () => {
+    vi.stubEnv("APP_URL", "/library");
+    const db = configureSenderMocks();
+
+    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(false);
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it("uses Vercel production URL when APP_URL is absent", async () => {
