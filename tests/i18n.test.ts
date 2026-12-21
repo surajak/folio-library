@@ -33,6 +33,16 @@ describe("translations", () => {
     for (const key of keys) expect(Object.keys(en)).toContain(key);
   });
 
+  it("defines invitation email keys in English", () => {
+    for (const key of [
+      "invitations.emailSubject", "invitations.emailPreview", "invitations.emailGreeting",
+      "invitations.emailIntro", "invitations.emailFactsLibrary", "invitations.emailFactsRole",
+      "invitations.emailFactsInviter", "invitations.emailFactsInvited", "invitations.emailFactsExpiry",
+      "invitations.emailJoin", "invitations.emailJoinNote", "invitations.emailExpiryNote",
+      "invitations.emailFooter",
+    ]) expect(translatorFor("en").has(key), key).toBe(true);
+  });
+
   for (const locale of LOCALES.filter((l) => l !== "en")) {
     it(`${locale} has every English message, with the same placeholders`, () => {
       const other = flatten(MESSAGES[locale] as unknown as Tree);
