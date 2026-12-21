@@ -223,6 +223,15 @@ describe("migrations", () => {
       "user_id",
     ]);
 
+    const defaults = await one<{ column_name: string; column_default: string | null; is_nullable: string }>(
+      `select column_name, column_default, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'borrow_requests' and column_name in ('status', 'created_at', 'expires_at') order by column_name`,
+    );
+    expect(defaults).toEqual([
+      { column_name: "created_at", column_default: "now()", is_nullable: "NO" },
+      { column_name: "expires_at", column_default: null, is_nullable: "NO" },
+      { column_name: "status", column_default: "'pending'::borrow_request_status", is_nullable: "NO" },
+    ]);
+
     const statusValues = await one<{ enumlabel: string }>(
       `select enumlabel from pg_enum join pg_type on pg_enum.enumtypid = pg_type.oid where pg_type.typname = 'borrow_request_status' order by enumsortorder`,
     );

@@ -222,7 +222,7 @@ export const borrowRequests = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     requestedDays: integer("requested_days").notNull(),
     status: borrowRequestStatus("status").notNull().default("pending"),
-    ...timestamps,
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     closedById: uuid("closed_by_id").references(() => users.id, { onDelete: "set null" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
