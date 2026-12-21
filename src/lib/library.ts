@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db/client";
-import { activity, books, copies, fines, holds, loans, reviews, users, type CopyCondition, type Library } from "@/lib/db/schema";
+import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type CopyCondition, type Library } from "@/lib/db/schema";
 import { overdueFineCents } from "@/lib/money";
 import { notify } from "@/lib/reminders";
 import { AppError } from "@/lib/errors";
@@ -434,7 +434,18 @@ export async function borrowBook({
         reservedForOthers > 0 && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies",
       );
     }
+    // A live borrowing request on this book claims a specific copy; honour it so the loan and
+    // the request point at the same physical item.
+    const [pendingRequest] = await tx
+      .select({ id: borrowRequests.id, copyId: borrowRequests.copyId })
+      .from(borrowRequests)
+      .where(and(eq(borrowRequests.bookId, bookId), eq(borrowRequests.userId, userId), eq(borrowRequests.status, "pending"), sql`${borrowRequests.expiresAt} > ${new Date()}`))
+      .limit(1);
     let copy = free[0];
+    if (pendingRequest) {
+      const claimed = free.find((c) => c.id === pendingRequest.copyId);
+      if (claimed) copy = claimed;
+    }
     if (barcode) {
       const wanted = barcode.trim().toUpperCase();
       const match = free.find((c) => c.barcode.toUpperCase() === wanted);
@@ -472,6 +483,27 @@ export async function borrowBook({
         barcode: copy.barcode,
       }),
     });
+    // A direct borrow or staff issue satisfies a live request on the same book.
+    if (pendingRequest) {
+      const [closed] = await tx
+        .update(borrowRequests)
+        .set({ status: "fulfilled", closedById: actorId, closedAt: now })
+        .where(and(eq(borrowRequests.id, pendingRequest.id), eq(borrowRequests.status, "pending")))
+        .returning({ id: borrowRequests.id });
+      if (closed) {
+        await tx.insert(activity).values({
+          actorId,
+          action: "loan.request.fulfilled",
+          bookId,
+          subjectUserId: userId,
+          ...activityText("loan.request.fulfilled", {
+            member: member.name ?? member.email,
+            title: book.title,
+            barcode: copy.barcode,
+          }),
+        });
+      }
+    }
     return { loan, barcode: copy.barcode, title: book.title, memberName: member.name ?? member.email };
   });
 }

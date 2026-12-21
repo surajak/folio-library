@@ -19,6 +19,7 @@ import {
   searchBooks,
   updateCopy,
 } from "@/lib/library";
+import { createBorrowRequest } from "@/lib/borrow-requests";
 import { generateReminders } from "@/lib/reminders";
 import { DAY, makeBook, makeHold, makeLibrary, makeLoan, makeUser, openLoans, resetDb } from "./helpers/db";
 import type { DB } from "@/lib/db/client";
@@ -615,5 +616,43 @@ describe("demo seed", () => {
     }
     expect((await getLoanRows(90)).length).toBe((await getReport(90)).summary.loans);
     expect((await getFineRows(365)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("borrowing requests close on borrow", () => {
+  it("self-borrow of a claimed copy fulfils the request and uses the claimed copy", async () => {
+    const member = await makeUser(db, "member");
+    const book = await makeBook(db, 2, "Claimed Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: member.id });
+
+    expect(res.loan.copyId).toBe(request.copyId);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({ status: "fulfilled" });
+  });
+
+  it("direct staff issue closes a pending request on the same book", async () => {
+    const member = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Staff Issue Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan.copyId).toBe(request.copyId);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({
+      status: "fulfilled",
+      closedById: staff.id,
+    });
+  });
+
+  it("direct borrow is unchanged when there is no request", async () => {
+    const member = await makeUser(db, "member");
+    const book = await makeBook(db, 1, "No Request Book");
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: member.id });
+
+    expect(await db.query.borrowRequests.findMany()).toHaveLength(0);
+    expect(res.loan.copyId).toBeTruthy();
   });
 });
