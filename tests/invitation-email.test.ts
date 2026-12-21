@@ -30,9 +30,61 @@ function createDb(inviter: { name: string | null; email: string } | null) {
   return { db: { select: vi.fn().mockReturnValue({ from }) } as unknown as DB, limit };
 }
 
+const senderLibrary = {
+  id: "library-id",
+  name: "KTPS Library",
+  slug: "ktps",
+  code: "KTPS",
+  tagline: null,
+  loanDays: 14,
+  maxLoans: 5,
+  maxRenewals: 2,
+  holdPickupDays: 3,
+  finePerDayCents: 25,
+  fineGraceDays: 0,
+  maxFineCents: 1000,
+  lostItemFeeCents: 2000,
+  blockAtCents: 500,
+  currency: "USD",
+  createdAt: new Date("2026-12-21T10:00:00Z"),
+};
+
+const senderBook: Awaited<ReturnType<typeof searchBooks>>[number] = {
+  id: "book-id",
+  title: "Pride and Prejudice",
+  author: "Jane Austen",
+  isbn: null,
+  genre: null,
+  tags: [],
+  publishedYear: 1813,
+  publisher: null,
+  pages: null,
+  language: "English",
+  coverUrl: "https://covers.example/p.png",
+  location: null,
+  createdAt: new Date("2026-12-21T10:00:00Z"),
+  totalCopies: 1,
+  activeLoans: 0,
+  readyHolds: 0,
+  waitingHolds: 0,
+  avgRating: null,
+  reviewCount: 0,
+  loanCount: 0,
+  available: 1,
+};
+
+function configureSenderMocks(covers = [senderBook], sendResult = true) {
+  const { db } = createDb({ name: null, email: "suraj@ktps.org" });
+  vi.mocked(getLibrarySettings).mockResolvedValue(senderLibrary);
+  vi.mocked(searchBooks).mockResolvedValue(covers);
+  vi.mocked(sendEmail).mockResolvedValue(sendResult);
+  return db;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("APP_URL", "https://library.ktps.org");
+  vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "");
 });
 
 afterEach(() => {
@@ -91,51 +143,7 @@ describe("buildInvitationEmail", () => {
 
 describe("sendInvitationEmail", () => {
   it("loads invitation details and sends both email formats", async () => {
-    const { db } = createDb({ name: null, email: "suraj@ktps.org" });
-    vi.mocked(getLibrarySettings).mockResolvedValue({
-      id: "library-id",
-      name: "KTPS Library",
-      slug: "ktps",
-      code: "KTPS",
-      tagline: null,
-      loanDays: 14,
-      maxLoans: 5,
-      maxRenewals: 2,
-      holdPickupDays: 3,
-      finePerDayCents: 25,
-      fineGraceDays: 0,
-      maxFineCents: 1000,
-      lostItemFeeCents: 2000,
-      blockAtCents: 500,
-      currency: "USD",
-      createdAt: new Date("2026-12-21T10:00:00Z"),
-    });
-    vi.mocked(searchBooks).mockResolvedValue([
-      {
-        id: "book-id",
-        title: "Pride and Prejudice",
-        author: "Jane Austen",
-        isbn: null,
-        genre: null,
-        tags: [],
-        publishedYear: 1813,
-        publisher: null,
-        pages: null,
-        language: "English",
-        coverUrl: "https://covers.example/p.png",
-        location: null,
-        createdAt: new Date("2026-12-21T10:00:00Z"),
-        totalCopies: 1,
-        activeLoans: 0,
-        readyHolds: 0,
-        waitingHolds: 0,
-        avgRating: null,
-        reviewCount: 0,
-        loanCount: 0,
-        available: 1,
-      },
-    ]);
-    vi.mocked(sendEmail).mockResolvedValue(true);
+    const db = configureSenderMocks();
 
     await expect(sendInvitationEmail(db, invitation)).resolves.toBe(true);
     expect(searchBooks).toHaveBeenCalledWith({ sort: "popular", limit: 12 });
@@ -148,6 +156,48 @@ describe("sendInvitationEmail", () => {
       }),
     );
     expect(vi.mocked(sendEmail).mock.calls[0]?.[0].text).toContain("https://library.ktps.org/login");
+    const html = vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "";
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html.match(/aria-hidden="true"/g)).toHaveLength(4);
+  });
+
+  it("omits the join link when neither public URL is configured", async () => {
+    delete process.env.APP_URL;
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const db = configureSenderMocks();
+
+    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(true);
+    const message = vi.mocked(sendEmail).mock.calls[0]?.[0];
+    expect(message?.text).not.toContain("Sign in to join:");
+    expect(message?.text).toContain("Sign in with the Google account matching this email address.");
+    expect(message?.html).not.toContain("<a href=");
+    expect(message?.html).not.toContain("/login");
+  });
+
+  it("uses Vercel production URL when APP_URL is absent", async () => {
+    delete process.env.APP_URL;
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "folio.example.org");
+    const db = configureSenderMocks();
+
+    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(true);
+    const message = vi.mocked(sendEmail).mock.calls[0]?.[0];
+    expect(message?.text).toContain("https://folio.example.org/login");
+    expect(message?.html).toContain('href="https://folio.example.org/login"');
+  });
+
+  it("sends no broken cover images when sender finds no covers", async () => {
+    const db = configureSenderMocks([]);
+
+    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(true);
+    const html = vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "";
+    expect(html).not.toContain("<img");
+    expect(html.match(/aria-hidden="true"/g)).toHaveLength(5);
+  });
+
+  it("returns false when the email transport declines delivery", async () => {
+    const db = configureSenderMocks([senderBook], false);
+
+    await expect(sendInvitationEmail(db, invitation)).resolves.toBe(false);
   });
 
   it("logs data-loading errors and returns false", async () => {

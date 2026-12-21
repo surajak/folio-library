@@ -97,7 +97,7 @@ export function buildInvitationEmail(data: InvitationEmailData) {
     "",
     ...facts.map(([label, value]) => `${label}: ${value}`),
     "",
-    `${joinLabel}: ${data.joinUrl}`,
+    ...(data.joinUrl ? [`${joinLabel}: ${data.joinUrl}`] : []),
     joinNote,
     expiryNote,
     "",
@@ -120,7 +120,7 @@ export function buildInvitationEmail(data: InvitationEmailData) {
             <p style="margin:0 0 16px;font-size:18px;font-weight:700">${escapeHtml(greeting)}</p>
             <p style="margin:0 0 24px;color:#40534a;font-size:16px;line-height:1.6">${escapeHtml(intro)}</p>
             <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;margin:0 0 24px;border-collapse:collapse">${factsHtml}</table>
-            <p style="margin:0 0 18px"><a href="${joinUrl}" style="display:inline-block;padding:13px 20px;border-radius:4px;background-color:#173f34;background-color:oklch(0.3 0.06 162);color:#f5f2e7;color:oklch(0.95 0.02 85);font-size:15px;font-weight:700;text-decoration:none">${escapeHtml(joinLabel)}</a></p>
+            ${data.joinUrl ? `<p style="margin:0 0 18px"><a href="${joinUrl}" style="display:inline-block;padding:13px 20px;border-radius:4px;background-color:#173f34;background-color:oklch(0.3 0.06 162);color:#f5f2e7;color:oklch(0.95 0.02 85);font-size:15px;font-weight:700;text-decoration:none">${escapeHtml(joinLabel)}</a></p>` : ""}
             <p style="margin:0 0 10px;color:#40534a;font-size:14px;line-height:1.6">${escapeHtml(joinNote)}</p>
             <p style="margin:0 0 28px;color:#58665d;font-size:14px;line-height:1.6">${escapeHtml(expiryNote)}</p>
           </td></tr>
@@ -149,16 +149,16 @@ export async function sendInvitationEmail(db: DB, invite: Invitation): Promise<b
       .limit(1);
     const library = await getLibrarySettings(db);
     const books = await searchBooks({ sort: "popular", limit: 12 });
-    const appUrl =
-      process.env.APP_URL ??
-      (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+    const appUrl = process.env.APP_URL?.trim();
+    const productionUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+    const baseUrl = (appUrl || (productionUrl ? `https://${productionUrl}` : "")).replace(/\/+$/, "");
     const message = buildInvitationEmail({
       libraryName: library?.name ?? "",
       inviterName: inviter?.name?.trim() || inviter?.email || "",
       role: invite.role,
       invitedAt: invite.createdAt,
       expiresAt: invite.expiresAt,
-      joinUrl: `${appUrl.replace(/\/+$/, "")}/login`,
+      joinUrl: baseUrl ? `${baseUrl}/login` : "",
       covers: books
         .filter((book) => book.coverUrl)
         .slice(0, 5)
