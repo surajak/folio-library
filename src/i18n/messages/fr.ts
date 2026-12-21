@@ -753,6 +753,9 @@ export const fr: Messages = {
   actions: {
     borrowed: "Vous avez emprunté « {title} » (exemplaire {barcode}). À rendre le {date}.",
     checkedOut: "« {title} » ({barcode}) prêté à {member}, à rendre le {date}.",
+    requestSubmitted: "Demande envoyée. Un employé vous prêtera le livre au bureau.",
+    requestCheckedOut: "« {title} » ({barcode}) prêté à {member} depuis une demande de prêt.",
+    requestWithdrawn: "Demande de prêt retirée.",
     returned: "« {title} » rendu.",
     returnedLate: "« {title} » rendu. Un peu en retard, mais sans frais.",
     returnedFine: "« {title} » rendu. Des frais de retard de {amount} ont été ajoutés.",

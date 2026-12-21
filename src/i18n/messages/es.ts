@@ -753,6 +753,9 @@ export const es: Messages = {
   actions: {
     borrowed: "Te has llevado «{title}» (ejemplar {barcode}). Vence el {date}.",
     checkedOut: "«{title}» ({barcode}) prestado a {member}, vence el {date}.",
+    requestSubmitted: "Solicitud enviada. Un miembro del personal le prestará el libro en el mostrador.",
+    requestCheckedOut: "«{title}» ({barcode}) prestado a {member} desde una solicitud de préstamo.",
+    requestWithdrawn: "Solicitud de préstamo retirada.",
     returned: "«{title}» devuelto.",
     returnedLate: "«{title}» devuelto. Llegó un poco tarde, pero sin recargo.",
     returnedFine: "«{title}» devuelto. Se añadió un recargo por retraso de {amount}.",

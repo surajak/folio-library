@@ -734,6 +734,9 @@ export const en = {
   actions: {
     borrowed: "You borrowed “{title}” (copy {barcode}). It's due {date}.",
     checkedOut: "“{title}” ({barcode}) checked out to {member}, due {date}.",
+    requestSubmitted: "Request submitted. A staff member will check the book out to you at the desk.",
+    requestCheckedOut: "“{title}” ({barcode}) checked out to {member} from a borrowing request.",
+    requestWithdrawn: "Borrowing request withdrawn.",
     returned: "“{title}” returned.",
     returnedLate: "“{title}” returned. It was a little late; no fee was charged.",
     returnedFine: "“{title}” returned. A late fee of {amount} was added.",
