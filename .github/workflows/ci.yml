@@ -1,5 +1,10 @@
 name: CI
 
+# CI only reads the repository: it checks out, lints, typechecks, tests and builds.
+# It never deploys, never migrates, and never needs write access.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, feature/google-auth]
