@@ -685,6 +685,9 @@ export const fr: Messages = {
     renewWaiting: "Quelqu'un attend ce livre, il ne peut donc pas être prolongé.",
     alreadyWaiting: "Vous êtes déjà sur la liste d'attente de ce livre.",
     holdNotFound: "Réservation introuvable.",
+    requestNotFound: "Demande d’emprunt introuvable.",
+    requestNotPending: "Cette demande d’emprunt n’est plus en attente.",
+    requestExpired: "Cette demande d’emprunt a expiré.",
     cancelOwn: "Vous ne pouvez annuler que vos propres réservations.",
     copyCount: "Ajoutez entre 1 et 50 exemplaires à la fois.",
     copyNotFound: "Exemplaire introuvable.",
@@ -802,6 +805,11 @@ export const fr: Messages = {
       aboutLost: "L'exemplaire {barcode} de « {title} » a été déclaré perdu.",
       aboutCharge: "Des frais ont été ajoutés à votre compte.",
       aboutNote: "{note}.",
+    },
+  },
+  loan: {
+    request: {
+      fulfilled: "{member} a emprunté « {title} » ({barcode}) après en avoir fait la demande",
     },
   },
   activity: {

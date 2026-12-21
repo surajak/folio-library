@@ -685,6 +685,9 @@ export const it: Messages = {
     renewWaiting: "Qualcuno è in attesa di questo libro, quindi non si può rinnovare.",
     alreadyWaiting: "Sei già nella lista d'attesa di questo libro.",
     holdNotFound: "Prenotazione non trovata.",
+    requestNotFound: "Richiesta di prestito non trovata.",
+    requestNotPending: "La richiesta di prestito non è più in attesa.",
+    requestExpired: "La richiesta di prestito è scaduta.",
     cancelOwn: "Puoi annullare solo le tue prenotazioni.",
     copyCount: "Aggiungi da 1 a 50 copie alla volta.",
     copyNotFound: "Copia non trovata.",
@@ -802,6 +805,11 @@ export const it: Messages = {
       aboutLost: "La copia {barcode} di «{title}» è stata segnata come persa.",
       aboutCharge: "È stato aggiunto un addebito al tuo account.",
       aboutNote: "{note}.",
+    },
+  },
+  loan: {
+    request: {
+      fulfilled: "{member} ha ricevuto «{title}» ({barcode}) dopo averlo richiesto",
     },
   },
   activity: {

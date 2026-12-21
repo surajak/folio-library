@@ -341,6 +341,25 @@ export async function getBalance(db: Executor, userId: string) {
   return total;
 }
 
+export async function assertBorrowEligibility(db: Executor, { bookId, userId, actorId }: { bookId: string; userId: string; actorId: string }) {
+  const lib = await requireLibrarySettings(db);
+  const member = await memberUser(db, userId);
+  if (!member) throw new LibraryError("errors.notMember");
+
+  const active = await db.query.loans.findMany({ where: and(eq(loans.userId, userId), isNull(loans.returnedAt)) });
+  if (active.some((loan) => loan.bookId === bookId)) {
+    throw new LibraryError(actorId === userId ? "errors.alreadyHaveIt" : "errors.memberHasIt", { member: member.name ?? member.email });
+  }
+  if (active.length >= lib.maxLoans) throw new LibraryError("errors.loanLimit", { count: lib.maxLoans });
+  if (active.some((loan) => loan.dueAt < new Date())) throw new LibraryError("errors.overdueFirst");
+  const owed = await getBalance(db, userId);
+  if (lib.blockAtCents > 0 && owed >= lib.blockAtCents) {
+    throw new LibraryError("errors.finesBlock", { amount: money(owed, lib) });
+  }
+
+  return { lib, member };
+}
+
 async function chargeFine(
   db: Executor,
   lib: Library,
@@ -392,20 +411,8 @@ export async function borrowBook({
   const db = await getDb();
   return db.transaction(async (tx) => {
     const book = await lockBook(tx, bookId);
-    const lib = await requireLibrarySettings(tx);
     await processHoldQueue(tx, bookId);
-
-    const member = await memberUser(tx, userId);
-    if (!member) throw new LibraryError("errors.notMember");
-
-    const active = await tx.query.loans.findMany({ where: and(eq(loans.userId, userId), isNull(loans.returnedAt)) });
-    if (active.some((l) => l.bookId === bookId)) throw new LibraryError(actorId === userId ? "errors.alreadyHaveIt" : "errors.memberHasIt", { member: member.name ?? member.email });
-    if (active.length >= lib.maxLoans) throw new LibraryError("errors.loanLimit", { count: lib.maxLoans });
-    if (active.some((l) => l.dueAt < new Date())) throw new LibraryError("errors.overdueFirst");
-    const owed = await getBalance(tx, userId);
-    if (lib.blockAtCents > 0 && owed >= lib.blockAtCents) {
-      throw new LibraryError("errors.finesBlock", { amount: money(owed, lib) });
-    }
+    const { lib, member } = await assertBorrowEligibility(tx, { bookId, userId, actorId });
 
     // Free copies: active and not currently on loan.
     const free = await tx

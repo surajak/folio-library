@@ -666,6 +666,9 @@ export const en = {
     renewWaiting: "Someone is waiting for this book, so it can't be renewed.",
     alreadyWaiting: "You're already on the waitlist for this book.",
     holdNotFound: "Hold not found.",
+    requestNotFound: "Borrowing request not found.",
+    requestNotPending: "Borrowing request is no longer pending.",
+    requestExpired: "Borrowing request has expired.",
     cancelOwn: "You can only cancel your own holds.",
     copyCount: "Add between 1 and 50 copies at a time.",
     copyNotFound: "Copy not found.",
@@ -783,6 +786,11 @@ export const en = {
       aboutLost: "Copy {barcode} of “{title}” was marked lost.",
       aboutCharge: "A charge was added to your account.",
       aboutNote: "{note}.",
+    },
+  },
+  loan: {
+    request: {
+      fulfilled: "{member} checked out “{title}” ({barcode}) after requesting it",
     },
   },
   activity: {

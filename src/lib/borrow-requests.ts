@@ -1,13 +1,16 @@
 import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { books, borrowRequests, copies, holds, users, type BorrowRequest, type Copy } from "@/lib/db/schema";
+import { activity, books, borrowRequests, copies, holds, loans, users, type BorrowRequest, type Copy } from "@/lib/db/schema";
+import { activityText } from "@/i18n/stored";
+import { assertBorrowEligibility, LibraryError } from "@/lib/library";
 import { getLibrarySettings } from "@/lib/settings";
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 type Executor = DB | Tx;
 
 export const REQUEST_TTL_MS = 30 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
 
 export type RequestView = {
   id: string;
@@ -73,6 +76,81 @@ export async function createBorrowRequest(db: DB, input: { bookId: string; userI
       })
       .returning();
     return request;
+  });
+}
+
+export async function checkoutBorrowRequest(db: DB, input: { requestId: string; actorId: string }) {
+  return db.transaction(async (tx) => {
+    const [initialRequest] = await tx
+      .select({ bookId: borrowRequests.bookId })
+      .from(borrowRequests)
+      .where(eq(borrowRequests.id, input.requestId));
+    if (!initialRequest) throw new LibraryError("errors.requestNotFound");
+
+    const lockedBook = await tx.execute(sql`select id, title from books where id = ${initialRequest.bookId} for update`);
+    const bookRows = (Array.isArray(lockedBook) ? lockedBook : (lockedBook as { rows: unknown[] }).rows) as { id: string; title: string }[];
+    if (!bookRows.length) throw new LibraryError("errors.bookGone");
+    const book = bookRows[0];
+
+    const [request] = await tx.select().from(borrowRequests).where(eq(borrowRequests.id, input.requestId)).for("update");
+    if (!request || request.bookId !== book.id) throw new LibraryError("errors.requestNotFound");
+    if (request.status !== "pending") throw new LibraryError("errors.requestNotPending");
+    const now = new Date();
+    if (!isRequestLive(request, now)) throw new LibraryError("errors.requestExpired");
+
+    const [copy] = await tx.select({ id: copies.id, barcode: copies.barcode }).from(copies).where(eq(copies.id, request.copyId));
+    const freeCopies = await tx
+      .select({ id: copies.id })
+      .from(copies)
+      .where(
+        and(
+          eq(copies.bookId, request.bookId),
+          eq(copies.status, "active"),
+          sql`not exists (select 1 from loans l where l.copy_id = "copies"."id" and l.returned_at is null)`,
+        ),
+      )
+      .orderBy(asc(copies.barcode));
+    const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, request.bookId), eq(holds.status, "ready")) });
+    const copyRank = freeCopies.findIndex((freeCopy) => freeCopy.id === request.copyId);
+    if (!copy || copyRank < 0 || copyRank < readyHolds.length) {
+      throw new LibraryError("errors.copyUnavailable", { barcode: copy?.barcode ?? "" });
+    }
+
+    const { member } = await assertBorrowEligibility(tx, {
+      bookId: request.bookId,
+      userId: request.userId,
+      actorId: input.actorId,
+    });
+    const [loan] = await tx
+      .insert(loans)
+      .values({
+        bookId: request.bookId,
+        copyId: request.copyId,
+        userId: request.userId,
+        issuedById: input.actorId,
+        borrowedAt: now,
+        dueAt: new Date(now.getTime() + request.requestedDays * DAY),
+      })
+      .returning();
+    const [fulfilled] = await tx
+      .update(borrowRequests)
+      .set({ status: "fulfilled", closedById: input.actorId, closedAt: now })
+      .where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "pending")))
+      .returning({ id: borrowRequests.id });
+    if (!fulfilled) throw new LibraryError("errors.requestNotPending");
+
+    await tx.insert(activity).values({
+      actorId: input.actorId,
+      action: "loan.request.fulfilled",
+      bookId: request.bookId,
+      subjectUserId: request.userId,
+      ...activityText("loan.request.fulfilled", {
+        member: member.name ?? member.email,
+        title: book.title,
+        barcode: copy.barcode,
+      }),
+    });
+    return { loan, barcode: copy.barcode, title: book.title, memberName: member.name ?? member.email };
   });
 }
 

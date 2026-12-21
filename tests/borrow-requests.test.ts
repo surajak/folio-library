@@ -1,9 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { borrowRequests, copies, holds } from "@/lib/db/schema";
-import { createTestDb, makeBook, makeHold, makeLibrary, makeLoan, makeUser, resetDb } from "./helpers/db";
-import { REQUEST_TTL_MS, claimableCopy, createBorrowRequest, isRequestLive, listMemberRequests, listPendingRequests } from "@/lib/borrow-requests";
+import { activity, borrowRequests, copies, fines, holds, loans, libraries } from "@/lib/db/schema";
+import { LibraryError } from "@/lib/library";
+import { createTestDb, makeBook, makeHold, makeLibrary, makeLoan, makeUser, resetDb, DAY } from "./helpers/db";
+import { REQUEST_TTL_MS, claimableCopy, checkoutBorrowRequest, createBorrowRequest, isRequestLive, listMemberRequests, listPendingRequests } from "@/lib/borrow-requests";
 
 const TIMEOUT = 60_000;
 let db: DB;
@@ -140,5 +141,135 @@ describe("borrow requests", () => {
     await db.update(copies).set({ status: "withdrawn" }).where(eq(copies.id, copy.id));
 
     await expect(claimableCopy(db, book.id)).resolves.toBeNull();
+  }, TIMEOUT);
+
+  it("checkout creates one loan dated from checkout", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db, 2, "Checkout title");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    const [claimedCopy] = await db.select().from(copies).where(eq(copies.id, request.copyId));
+    const checkoutStarted = new Date();
+
+    const result = await checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id });
+
+    expect(result.loan.borrowedAt.getTime()).toBeGreaterThanOrEqual(checkoutStarted.getTime());
+    expect(result.loan.dueAt.getTime()).toBe(result.loan.borrowedAt.getTime() + request.requestedDays * DAY);
+    expect(result.loan.issuedById).toBe(staff.id);
+    expect(result.loan.copyId).toBe(request.copyId);
+    expect(result).toMatchObject({ barcode: claimedCopy.barcode, title: book.title, memberName: member.name });
+    expect((await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id)))[0].status).toBe("fulfilled");
+    const [entry] = await db.select().from(activity).where(eq(activity.action, "loan.request.fulfilled"));
+    expect(entry).toMatchObject({
+      actorId: staff.id,
+      bookId: book.id,
+      subjectUserId: member.id,
+      message: `${member.name} checked out “${book.title}” (${claimedCopy.barcode}) after requesting it`,
+      i18n: { key: "loan.request.fulfilled", params: { member: member.name, title: book.title, barcode: claimedCopy.barcode } },
+    });
+  }, TIMEOUT);
+
+  it("concurrent checkout yields one loan", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    const results = await Promise.allSettled([
+      checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id }),
+      checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id }),
+    ]);
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(1);
+    expect(await db.select().from(borrowRequests).where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "fulfilled")))).toHaveLength(1);
+  }, TIMEOUT);
+
+  it("refuses a lapsed request", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    await db.update(borrowRequests).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(borrowRequests.id, request.id));
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toBeInstanceOf(LibraryError);
+    expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(0);
+  }, TIMEOUT);
+
+  it("refuses when the claimed copy is no longer free", async () => {
+    const [member, borrower, staff] = await Promise.all([makeUser(db), makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    await makeLoan(db, book.id, borrower.id);
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toBeInstanceOf(LibraryError);
+    expect((await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id)))[0].status).toBe("pending");
+    expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(1);
+  }, TIMEOUT);
+
+  it("refuses when the claimed copy is hold-bound", async () => {
+    const [member, holder, staff] = await Promise.all([makeUser(db), makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db, 2);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    const hold = await makeHold(db, book.id, holder.id, 0);
+    await db.update(holds).set({ status: "ready" }).where(eq(holds.id, hold.id));
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toBeInstanceOf(LibraryError);
+  }, TIMEOUT);
+
+  it("refuses a member blocked by fines", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    await db.insert(fines).values({ userId: member.id, amountCents: library.blockAtCents, reason: "damaged" });
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toMatchObject({ key: "errors.finesBlock" });
+    expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(0);
+  }, TIMEOUT);
+
+  it("refuses a member who reached the loan limit", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const [existingBook, requestedBook] = await Promise.all([makeBook(db), makeBook(db)]);
+    await db.update(libraries).set({ maxLoans: 1 }).where(eq(libraries.id, library.id));
+    await makeLoan(db, existingBook.id, member.id);
+    const request = await createBorrowRequest(db, { bookId: requestedBook.id, userId: member.id });
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toMatchObject({ key: "errors.loanLimit" });
+    expect(await db.select().from(loans).where(eq(loans.bookId, requestedBook.id))).toHaveLength(0);
+  }, TIMEOUT);
+
+  it("refuses a request that is no longer pending", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    await db.update(borrowRequests).set({ status: "withdrawn" }).where(eq(borrowRequests.id, request.id));
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toBeInstanceOf(LibraryError);
+    expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(0);
+  }, TIMEOUT);
+
+  it("refuses a request for a user without a member role", async () => {
+    const [outsider, staff] = await Promise.all([makeUser(db, null), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: outsider.id });
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toMatchObject({ key: "errors.notMember" });
+  }, TIMEOUT);
+
+  it("refuses a request when member already has the same book", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db, 2);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    const allCopies = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const otherCopy = allCopies.find((copy) => copy.id !== request.copyId)!;
+    await db.insert(loans).values({ bookId: book.id, copyId: otherCopy.id, userId: member.id, borrowedAt: new Date(), dueAt: new Date(Date.now() + DAY) });
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toMatchObject({ key: "errors.memberHasIt" });
+  }, TIMEOUT);
+
+  it("refuses a request while member has an overdue loan", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const [overdueBook, requestedBook] = await Promise.all([makeBook(db), makeBook(db)]);
+    await makeLoan(db, overdueBook.id, member.id, -1);
+    const request = await createBorrowRequest(db, { bookId: requestedBook.id, userId: member.id });
+
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toMatchObject({ key: "errors.overdueFirst" });
   }, TIMEOUT);
 });
