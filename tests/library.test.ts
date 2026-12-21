@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { copies, holds, libraries, notifications, reviews } from "@/lib/db/schema";
+import { borrowRequests, copies, holds, libraries, notifications, reviews } from "@/lib/db/schema";
 import {
   addCopies,
   addFine,
@@ -349,6 +349,62 @@ describe("renewing", () => {
     await placeHold({ bookId: book.id, userId: waiter.id });
 
     await expect(renewLoan({ loanId: loan.id, actorId: reader.id, isStaff: false })).rejects.toThrow(/Someone is waiting/);
+  });
+});
+
+describe("borrow-request availability claims", () => {
+  it.each(["fulfilled", "withdrawn"] as const)("restores availability when a pending request is %s", async (status) => {
+    const member = await makeUser(db);
+    const book = await makeBook(db, 2);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const [request] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy.id, userId: member.id, requestedDays: lib.loanDays, expiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+
+    expect(await available(book.id)).toBe(1);
+
+    await db.update(borrowRequests).set({ status }).where(eq(borrowRequests.id, request.id));
+
+    expect(await available(book.id)).toBe(2);
+  });
+
+  it("does not subtract expired pending requests", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    await db.insert(borrowRequests).values({
+      bookId: book.id,
+      copyId: copy.id,
+      userId: member.id,
+      requestedDays: lib.loanDays,
+      expiresAt: new Date(Date.now() - 1),
+    });
+
+    expect(await available(book.id)).toBe(1);
+  });
+
+  it("blocks hold promotion while a request is live, then promotes after withdrawal", async () => {
+    const [reader, member, waiter] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, reader.id);
+    const bookCopies = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const copy = bookCopies.find((candidate) => candidate.id !== loan.copyId)!;
+    const hold = await makeHold(db, book.id, waiter.id, 0);
+    const [request] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy.id, userId: member.id, requestedDays: lib.loanDays, expiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+
+    await processHoldQueue(db, book.id);
+    expect(await holdStatus(hold.id)).toBe("waiting");
+    expect(await available(book.id)).toBe(0);
+
+    await db.update(borrowRequests).set({ status: "withdrawn" }).where(eq(borrowRequests.id, request.id));
+    await processHoldQueue(db, book.id);
+
+    expect(await holdStatus(hold.id)).toBe("ready");
+    expect(await available(book.id)).toBe(0);
   });
 });
 

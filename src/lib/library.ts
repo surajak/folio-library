@@ -28,6 +28,7 @@ const money = (cents: number, lib: Pick<Library, "currency">) => ({ cents, curre
 export const totalCopiesSql = sql<number>`(select count(*)::int from copies c where c.book_id = "books"."id" and c.status = 'active')`;
 export const activeLoansSql = sql<number>`(select count(*)::int from loans l where l.book_id = "books"."id" and l.returned_at is null)`;
 const readyHoldsSql = sql<number>`(select count(*)::int from holds h where h.book_id = "books"."id" and h.status = 'ready')`;
+const pendingClaimsSql = sql<number>`(select count(*)::int from borrow_requests br where br.book_id = "books"."id" and br.status = 'pending' and br.expires_at > now())`;
 const waitingHoldsSql = sql<number>`(select count(*)::int from holds h where h.book_id = "books"."id" and h.status = 'waiting')`;
 const avgRatingSql = sql<number | null>`(select round(avg(r.rating)::numeric, 1)::float from reviews r where r.book_id = "books"."id")`;
 const reviewCountSql = sql<number>`(select count(*)::int from reviews r where r.book_id = "books"."id")`;
@@ -50,6 +51,7 @@ export const bookListColumns = {
   totalCopies: totalCopiesSql,
   activeLoans: activeLoansSql,
   readyHolds: readyHoldsSql,
+  pendingClaims: pendingClaimsSql,
   waitingHolds: waitingHoldsSql,
   avgRating: avgRatingSql,
   reviewCount: reviewCountSql,
@@ -80,8 +82,9 @@ export type BookListItem = {
   available: number;
 };
 
-export function withAvailability<T extends { totalCopies: number; activeLoans: number; readyHolds: number }>(b: T) {
-  return { ...b, available: Math.max(0, b.totalCopies - b.activeLoans - b.readyHolds) };
+export function withAvailability<T extends { totalCopies: number; activeLoans: number; readyHolds: number; pendingClaims: number }>(b: T) {
+  const { pendingClaims, ...book } = b;
+  return { ...book, available: Math.max(0, b.totalCopies - b.activeLoans - b.readyHolds - pendingClaims) };
 }
 
 async function requireLibrarySettings(db: Executor): Promise<Library> {
@@ -281,11 +284,11 @@ export async function processHoldQueue(db: Executor, bookId: string) {
     .where(and(eq(holds.bookId, bookId), eq(holds.status, "ready"), lt(holds.expiresAt, now)));
 
   const [book] = await db
-    .select({ totalCopies: totalCopiesSql, activeLoans: activeLoansSql, readyHolds: readyHoldsSql, title: books.title })
+    .select({ totalCopies: totalCopiesSql, activeLoans: activeLoansSql, readyHolds: readyHoldsSql, pendingClaims: pendingClaimsSql, title: books.title })
     .from(books)
     .where(eq(books.id, bookId));
   if (!book) return;
-  let free = book.totalCopies - book.activeLoans - book.readyHolds;
+  let free = book.totalCopies - book.activeLoans - book.readyHolds - book.pendingClaims;
   if (free <= 0) return;
 
   const lib = await requireLibrarySettings(db);
