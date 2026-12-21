@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getLibrarySettings } from "@/lib/settings";
 import { searchBooks } from "@/lib/library";
@@ -9,6 +11,12 @@ import type { Invitation } from "@/lib/db/schema";
 vi.mock("@/lib/settings", () => ({ getLibrarySettings: vi.fn() }));
 vi.mock("@/lib/library", () => ({ searchBooks: vi.fn() }));
 vi.mock("@/lib/email", () => ({ sendEmail: vi.fn() }));
+
+it("is wired into the invitation action", () => {
+  const source = readFileSync(join(process.cwd(), "src/lib/actions/invitations.ts"), "utf8");
+  expect(source).toContain("sendInvitationEmail");
+  expect(source.indexOf("sendInvitationEmail(db, invite)")).toBeGreaterThan(source.indexOf("createInvitation(db"));
+});
 
 const invitation: Invitation = {
   id: "invitation-id",
