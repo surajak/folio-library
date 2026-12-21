@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { users } from "@/lib/db/schema";
+import { sendInvitationEmail } from "@/lib/invitation-email";
 import { createInvitation, normalizeEmail, revokeInvitation } from "@/lib/invitations";
 import { authorize } from "@/lib/session";
 import { invitationInput } from "@/lib/validation";
@@ -22,7 +23,8 @@ export async function createInvitationAction(input: z.input<typeof invitationInp
     const db = await getDb();
     let invitee = await db.query.users.findFirst({ where: eq(users.email, email) });
     if (!invitee) [invitee] = await db.insert(users).values({ email }).returning();
-    await createInvitation(db, { email, role: data.role, createdBy: admin.id, subjectUserId: invitee.id });
+    const invite = await createInvitation(db, { email, role: data.role, createdBy: admin.id, subjectUserId: invitee.id });
+    await sendInvitationEmail(db, invite);
     revalidatePath("/invitations");
     return {};
   });
