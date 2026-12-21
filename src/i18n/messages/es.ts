@@ -786,6 +786,14 @@ export const es: Messages = {
       title: "«{title}» te está esperando",
       body: "Hay un ejemplar en el estante de reservas de {library} hasta el {date}.",
     },
+    requestWithdrawn: {
+      title: "Se retiró tu solicitud de «{title}»",
+      body: "Tu solicitud para pedir «{title}» ya no está activa.",
+    },
+    requestExpired: {
+      title: "Tu solicitud de «{title}» ha caducado",
+      body: "Tu solicitud para pedir «{title}» ya no está activa.",
+    },
     dueToday: { title: "«{title}» vence hoy" },
     dueSoon: {
       title: "«{title}» vence el {date}",
@@ -810,6 +818,8 @@ export const es: Messages = {
   loan: {
     request: {
       fulfilled: "{member} recibió «{title}» ({barcode}) tras solicitarlo",
+      withdrawn: "{member} retiró su solicitud de «{title}»",
+      expired: "La solicitud de {member} para «{title}» ha caducado",
     },
   },
   activity: {

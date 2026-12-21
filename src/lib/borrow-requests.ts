@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { activity, books, borrowRequests, copies, holds, loans, users, type BorrowRequest, type Copy } from "@/lib/db/schema";
-import { activityText } from "@/i18n/stored";
+import { activityText, stored } from "@/i18n/stored";
+import { notify } from "@/lib/reminders";
 import { assertBorrowEligibility, LibraryError } from "@/lib/library";
 import { getLibrarySettings } from "@/lib/settings";
 
@@ -189,4 +190,111 @@ export async function listMemberRequests(db: DB, userId: string): Promise<Reques
     .innerJoin(users, eq(users.id, borrowRequests.userId))
     .where(eq(borrowRequests.userId, userId))
     .orderBy(desc(borrowRequests.createdAt));
+}
+
+export async function withdrawBorrowRequest(db: DB, input: { requestId: string; actorId: string; isStaff: boolean }): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [initialRequest] = await tx.select({ bookId: borrowRequests.bookId }).from(borrowRequests).where(eq(borrowRequests.id, input.requestId));
+    if (!initialRequest) throw new LibraryError("errors.requestNotFound");
+
+    const [book] = await tx.select({ id: books.id, title: books.title }).from(books).where(eq(books.id, initialRequest.bookId)).for("update");
+    if (!book) throw new LibraryError("errors.bookGone");
+    const [request] = await tx.select().from(borrowRequests).where(eq(borrowRequests.id, input.requestId)).for("update");
+    if (!request || request.bookId !== book.id) throw new LibraryError("errors.requestNotFound");
+    if (request.status !== "pending") throw new LibraryError("errors.requestNotPending");
+    if (!input.isStaff && request.userId !== input.actorId) throw new LibraryError("errors.noPermission");
+
+    const now = new Date();
+    const [member] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
+    const memberName = member?.name ?? member?.email ?? "";
+    const [withdrawn] = await tx
+      .update(borrowRequests)
+      .set({ status: "withdrawn", closedById: input.actorId, closedAt: now })
+      .where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "pending")))
+      .returning({ id: borrowRequests.id });
+    if (!withdrawn) throw new LibraryError("errors.requestNotPending");
+
+    await tx.insert(activity).values({
+      actorId: input.actorId,
+      action: "loan.request.withdrawn",
+      bookId: request.bookId,
+      subjectUserId: request.userId,
+      ...activityText("loan.request.withdrawn", { member: memberName, title: book.title }),
+    });
+    await notify(tx, {
+      userId: request.userId,
+      kind: "request_withdrawn",
+      title: stored("notify.requestWithdrawn.title", { title: book.title }),
+      body: stored("notify.requestWithdrawn.body", { title: book.title }),
+      href: "/loans?view=mine",
+      createdAt: now,
+      dedupeKey: `borrow_request:${request.id}:withdrawn`,
+    });
+  });
+}
+
+export async function cancelOrphanedRequests(db: DB): Promise<number> {
+  const pending = await db.select({ id: borrowRequests.id, bookId: borrowRequests.bookId }).from(borrowRequests).where(eq(borrowRequests.status, "pending"));
+  let cancelled = 0;
+
+  for (const candidate of pending) {
+    const didCancel = await db.transaction(async (tx) => {
+      const [book] = await tx.select({ id: books.id, title: books.title }).from(books).where(eq(books.id, candidate.bookId)).for("update");
+      if (!book) return false;
+      const [request] = await tx.select().from(borrowRequests).where(eq(borrowRequests.id, candidate.id)).for("update");
+      if (!request || request.status !== "pending") return false;
+
+      const now = new Date();
+      let closeReason: "time" | "copy_unavailable" | null = null;
+      if (!isRequestLive(request, now)) {
+        closeReason = "time";
+      } else {
+        const [copy] = await tx.select({ id: copies.id }).from(copies).where(eq(copies.id, request.copyId));
+        const freeCopies = await tx
+          .select({ id: copies.id })
+          .from(copies)
+          .where(
+            and(
+              eq(copies.bookId, request.bookId),
+              eq(copies.status, "active"),
+              sql`not exists (select 1 from loans l where l.copy_id = "copies"."id" and l.returned_at is null)`,
+            ),
+          )
+          .orderBy(asc(copies.barcode));
+        const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, request.bookId), eq(holds.status, "ready")) });
+        const copyRank = freeCopies.findIndex((freeCopy) => freeCopy.id === request.copyId);
+        if (!copy || copyRank < 0 || copyRank < readyHolds.length) closeReason = "copy_unavailable";
+      }
+      if (!closeReason) return false;
+
+      const [expired] = await tx
+        .update(borrowRequests)
+        .set({ status: "expired", closeReason, closedAt: now })
+        .where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "pending")))
+        .returning({ id: borrowRequests.id });
+      if (!expired) return false;
+
+      const [member] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
+      const memberName = member?.name ?? member?.email ?? "";
+      await tx.insert(activity).values({
+        actorId: null,
+        action: "loan.request.expired",
+        bookId: request.bookId,
+        subjectUserId: request.userId,
+        ...activityText("loan.request.expired", { member: memberName, title: book.title }),
+      });
+      await notify(tx, {
+        userId: request.userId,
+        kind: "request_expired",
+        title: stored("notify.requestExpired.title", { title: book.title }),
+        body: stored("notify.requestExpired.body", { title: book.title }),
+        href: "/loans?view=mine",
+        createdAt: now,
+        dedupeKey: `borrow_request:${request.id}:expired`,
+      });
+      return true;
+    });
+    if (didCancel) cancelled++;
+  }
+  return cancelled;
 }

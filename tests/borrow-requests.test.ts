@@ -1,10 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { activity, borrowRequests, copies, fines, holds, loans, libraries } from "@/lib/db/schema";
+import { activity, borrowRequests, copies, fines, holds, loans, libraries, notifications } from "@/lib/db/schema";
 import { LibraryError } from "@/lib/library";
 import { createTestDb, makeBook, makeHold, makeLibrary, makeLoan, makeUser, resetDb, DAY } from "./helpers/db";
-import { REQUEST_TTL_MS, claimableCopy, checkoutBorrowRequest, createBorrowRequest, isRequestLive, listMemberRequests, listPendingRequests } from "@/lib/borrow-requests";
+import { REQUEST_TTL_MS, cancelOrphanedRequests, claimableCopy, checkoutBorrowRequest, createBorrowRequest, isRequestLive, listMemberRequests, listPendingRequests, withdrawBorrowRequest } from "@/lib/borrow-requests";
 
 const TIMEOUT = 60_000;
 let db: DB;
@@ -271,5 +271,100 @@ describe("borrow requests", () => {
     const request = await createBorrowRequest(db, { bookId: requestedBook.id, userId: member.id });
 
     await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toMatchObject({ key: "errors.overdueFirst" });
+  }, TIMEOUT);
+
+  it("member can withdraw their own pending request", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    await withdrawBorrowRequest(db, { requestId: request.id, actorId: member.id, isStaff: false });
+
+    const [withdrawn] = await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id));
+    expect(withdrawn).toMatchObject({ status: "withdrawn", closedById: member.id, closeReason: null });
+    expect(withdrawn.closedAt).toBeInstanceOf(Date);
+    const [entry] = await db.select().from(activity).where(eq(activity.action, "loan.request.withdrawn"));
+    expect(entry).toMatchObject({
+      actorId: member.id,
+      bookId: book.id,
+      subjectUserId: member.id,
+      i18n: { key: "loan.request.withdrawn", params: { member: member.name, title: book.title } },
+    });
+    const [notification] = await db.select().from(notifications).where(eq(notifications.userId, member.id));
+    expect(notification).toMatchObject({
+      kind: "request_withdrawn",
+      dedupeKey: `borrow_request:${request.id}:withdrawn`,
+      i18n: {
+        title: { key: "notify.requestWithdrawn.title", params: { title: book.title } },
+        body: { key: "notify.requestWithdrawn.body", params: { title: book.title } },
+      },
+    });
+    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: member.id })).rejects.toBeInstanceOf(LibraryError);
+    expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(0);
+  }, TIMEOUT);
+
+  it("staff can withdraw any pending request", async () => {
+    const [member, staff] = await Promise.all([makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    await withdrawBorrowRequest(db, { requestId: request.id, actorId: staff.id, isStaff: true });
+
+    const [withdrawn] = await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id));
+    expect(withdrawn).toMatchObject({ status: "withdrawn", closedById: staff.id });
+    const [entry] = await db.select().from(activity).where(eq(activity.action, "loan.request.withdrawn"));
+    expect(entry?.actorId).toBe(staff.id);
+    expect(await db.select().from(notifications).where(eq(notifications.userId, member.id))).toHaveLength(1);
+  }, TIMEOUT);
+
+  it("rejects another member withdrawing a request", async () => {
+    const [member, other] = await Promise.all([makeUser(db), makeUser(db)]);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    await expect(withdrawBorrowRequest(db, { requestId: request.id, actorId: other.id, isStaff: false })).rejects.toMatchObject({ key: "errors.noPermission" });
+    expect((await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id)))[0].status).toBe("pending");
+  }, TIMEOUT);
+
+  it("taking the last copy expires the later orphaned request", async () => {
+    const [firstMember, secondMember, staff] = await Promise.all([makeUser(db), makeUser(db), makeUser(db, "librarian")]);
+    const book = await makeBook(db, 1);
+    const firstRequest = await createBorrowRequest(db, { bookId: book.id, userId: firstMember.id });
+    const [copy] = await db.select().from(copies).where(eq(copies.id, firstRequest.copyId));
+    const [secondRequest] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy.id, userId: secondMember.id, requestedDays: library.loanDays, expiresAt: new Date(Date.now() + REQUEST_TTL_MS) })
+      .returning();
+    await db.insert(loans).values({ bookId: book.id, copyId: copy.id, userId: firstMember.id, issuedById: staff.id, borrowedAt: new Date(), dueAt: new Date(Date.now() + DAY) });
+    await db.update(borrowRequests).set({ status: "fulfilled", closedById: staff.id, closedAt: new Date() }).where(eq(borrowRequests.id, firstRequest.id));
+
+    await expect(cancelOrphanedRequests(db)).resolves.toBe(1);
+
+    const [expired] = await db.select().from(borrowRequests).where(eq(borrowRequests.id, secondRequest.id));
+    expect(expired).toMatchObject({ status: "expired", closeReason: "copy_unavailable" });
+    expect(expired.closedAt).toBeInstanceOf(Date);
+    const [notification] = await db.select().from(notifications).where(eq(notifications.userId, secondMember.id));
+    expect(notification).toMatchObject({
+      kind: "request_expired",
+      dedupeKey: `borrow_request:${secondRequest.id}:expired`,
+      i18n: {
+        title: { key: "notify.requestExpired.title", params: { title: book.title } },
+        body: { key: "notify.requestExpired.body", params: { title: book.title } },
+      },
+    });
+    const [entry] = await db.select().from(activity).where(eq(activity.action, "loan.request.expired"));
+    expect(entry).toMatchObject({ bookId: book.id, subjectUserId: secondMember.id, i18n: { key: "loan.request.expired", params: { member: secondMember.name, title: book.title } } });
+    await expect(cancelOrphanedRequests(db)).resolves.toBe(0);
+  }, TIMEOUT);
+
+  it("expires lapsed requests with closeReason time", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    await db.update(borrowRequests).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(borrowRequests.id, request.id));
+
+    await expect(cancelOrphanedRequests(db)).resolves.toBe(1);
+
+    expect((await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id)))[0]).toMatchObject({ status: "expired", closeReason: "time" });
   }, TIMEOUT);
 });

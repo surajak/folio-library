@@ -767,6 +767,14 @@ export const en = {
       title: "“{title}” is waiting for you",
       body: "A copy is on the reserve shelf at {library} until {date}.",
     },
+    requestWithdrawn: {
+      title: "Your request for “{title}” was withdrawn",
+      body: "The borrowing request for “{title}” is no longer active.",
+    },
+    requestExpired: {
+      title: "Your request for “{title}” expired",
+      body: "The borrowing request for “{title}” is no longer active.",
+    },
     dueToday: { title: "“{title}” is due today" },
     dueSoon: {
       title: "“{title}” is due {date}",
@@ -791,6 +799,8 @@ export const en = {
   loan: {
     request: {
       fulfilled: "{member} checked out “{title}” ({barcode}) after requesting it",
+      withdrawn: "{member} withdrew the request for “{title}”",
+      expired: "{member}'s request for “{title}” expired",
     },
   },
   activity: {

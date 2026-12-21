@@ -786,6 +786,14 @@ export const fr: Messages = {
       title: "« {title} » vous attend",
       body: "Un exemplaire vous attend sur l'étagère des réservations de {library} jusqu'au {date}.",
     },
+    requestWithdrawn: {
+      title: "Votre demande pour « {title} » a été retirée",
+      body: "Votre demande d'emprunt de « {title} » n'est plus active.",
+    },
+    requestExpired: {
+      title: "Votre demande pour « {title} » a expiré",
+      body: "Votre demande d'emprunt de « {title} » n'est plus active.",
+    },
     dueToday: { title: "« {title} » est à rendre aujourd'hui" },
     dueSoon: {
       title: "« {title} » est à rendre le {date}",
@@ -810,6 +818,8 @@ export const fr: Messages = {
   loan: {
     request: {
       fulfilled: "{member} a emprunté « {title} » ({barcode}) après en avoir fait la demande",
+      withdrawn: "{member} a retiré sa demande pour « {title} »",
+      expired: "La demande de {member} pour « {title} » a expiré",
     },
   },
   activity: {
