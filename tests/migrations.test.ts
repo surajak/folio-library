@@ -8,6 +8,10 @@ import { seedLegacyTenantData } from "./helpers/single-library";
 // shape, to prove the multi-library migration is safe on a database that already has data.
 const dir = path.resolve(__dirname, "../drizzle");
 const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+// The 0006 tests seed legacy data into `memberships`, so they must run every migration
+// before 0006, seed, then apply 0006 and whatever follows it. Targeting the file by name
+// keeps this correct as later migrations are added.
+const i006 = files.findIndex((f) => f.startsWith("0006"));
 const run = async (db: PGlite, file: string) => {
   for (const statement of fs.readFileSync(path.join(dir, file), "utf8").split("--> statement-breakpoint")) {
     if (statement.trim()) await db.exec(statement);
@@ -18,9 +22,9 @@ describe("migrations", () => {
   it("0006 drops memberships without losing roles", async () => {
     const db = new PGlite();
     await run(db, files[0]);
-    for (const file of files.slice(1, -1)) await run(db, file);
+    for (const file of files.slice(1, i006)) await run(db, file);
     await seedLegacyTenantData(db);
-    await run(db, files.at(-1)!);
+    for (const file of files.slice(i006)) await run(db, file);
 
     const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
     expect(await one<{ email: string; role: string | null }>(
@@ -85,9 +89,9 @@ describe("migrations", () => {
   it("0006 preserves retained data", async () => {
     const db = new PGlite();
     await run(db, files[0]);
-    for (const file of files.slice(1, -1)) await run(db, file);
+    for (const file of files.slice(1, i006)) await run(db, file);
     await seedLegacyTenantData(db);
-    await run(db, files.at(-1)!);
+    for (const file of files.slice(i006)) await run(db, file);
 
     const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
     for (const table of ["books", "loans", "holds", "fines", "notifications", "activity", "invitations"]) {
@@ -159,6 +163,34 @@ describe("migrations", () => {
     // The old columns are gone.
     const cols = await one<{ column_name: string }>(`select column_name from information_schema.columns where table_name in ('users', 'books')`);
     expect(cols.map((c) => c.column_name)).not.toContain("total_copies");
+    await db.close();
+  });
+
+  it("0007 converts currency and policy without touching recorded fines", async () => {
+    const db = new PGlite();
+    await run(db, files[0]);
+    for (const file of files.slice(1, i006 + 1)) await run(db, file);
+
+    // A library still on the old currency with custom policy values, plus one recorded fine.
+    await db.exec(`
+      insert into users (id, email, name) values
+        ('00000000-0000-0000-0000-0000000000aa', 'member@test.local', 'Mem');
+      insert into libraries (id, name, slug, code, currency, fine_per_day_cents, max_fine_cents, lost_item_fee_cents, block_at_cents)
+      values ('10000000-0000-0000-0000-0000000000aa', 'Old Library', 'old', 'OLD', 'USD', 25, 1000, 2000, 500);
+      insert into fines (id, user_id, amount_cents, reason)
+      values ('70000000-0000-0000-0000-0000000000aa', '00000000-0000-0000-0000-0000000000aa', 12345, 'overdue');
+    `);
+
+    await run(db, files.at(-1)!);
+
+    const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
+    expect(await one<{ currency: string; fine_per_day_cents: number; max_fine_cents: number; lost_item_fee_cents: number; block_at_cents: number }>(
+      `select currency, fine_per_day_cents, max_fine_cents, lost_item_fee_cents, block_at_cents from libraries`,
+    )).toEqual([{ currency: "INR", fine_per_day_cents: 2500, max_fine_cents: 100000, lost_item_fee_cents: 200000, block_at_cents: 50000 }]);
+
+    // The recorded fine is untouched: no conversion, rescaling or recalculation.
+    expect(await one<{ amount_cents: number }>(`select amount_cents from fines`)).toEqual([{ amount_cents: 12345 }]);
+
     await db.close();
   });
 

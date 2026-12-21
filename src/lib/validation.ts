@@ -64,16 +64,25 @@ export const bookInput = z.object({
   location: optionalText,
 });
 
+/**
+ * Money is entered in whole rupees and stored as paise. The conversion happens here, at the
+ * input boundary, so no floating-point arithmetic ever reaches the database. Fractional
+ * rupees are rejected: fines and fees are whole-rupee amounts. The cap is a sanity bound.
+ */
 const cents = (field: MessageKey) =>
   z
     .union([z.number(), z.string()])
     .transform((v, ctx) => {
       const n = typeof v === "number" ? v : Number(String(v).replace(/[^0-9.]/g, ""));
-      if (!Number.isFinite(n) || n < 0 || n > 1000) {
+      if (!Number.isFinite(n) || n < 0 || n > 100000) {
         ctx.addIssue({ code: "custom", message: issue("validation.amountRange", { field }) });
         return z.NEVER;
       }
-      return Math.round(n * 100);
+      if (!Number.isInteger(n)) {
+        ctx.addIssue({ code: "custom", message: issue("validation.wholeRupees", { field }) });
+        return z.NEVER;
+      }
+      return n * 100;
     });
 
 const days = (field: MessageKey, min: number, max: number) =>
@@ -83,7 +92,7 @@ const days = (field: MessageKey, min: number, max: number) =>
     .min(min, issue("validation.atLeast", { field, min }))
     .max(max, issue("validation.atMost", { field, max }));
 
-/** Library settings form. Money is entered in currency units and stored as cents. */
+/** Library settings form. Money is entered in rupees and stored as paise (integer minor units). */
 export const librarySettingsInput = z.object({
   name: z.string().trim().min(2, issue("validation.nameRequired")).max(120),
   tagline: z.string().trim().max(200).optional().transform((v) => v || null),
@@ -96,7 +105,8 @@ export const librarySettingsInput = z.object({
   maxFine: cents("fields.maxFine"),
   lostItemFee: cents("fields.lostItemFee"),
   blockAt: cents("fields.blockAt"),
-  currency: z.enum(["USD", "CAD", "EUR", "GBP"]),
+  /** Indian Rupees only. Any other code is rejected before it can reach the database. */
+  currency: z.literal("INR"),
 });
 
 export const newLibraryInput = z.object({

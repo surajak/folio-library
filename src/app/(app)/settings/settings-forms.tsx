@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
 import { updateLibrarySettings } from "@/lib/actions/library";
 import { resetDemoAction } from "@/demo/actions";
 import { cn } from "@/lib/utils";
@@ -58,7 +58,7 @@ export function SettingsForm({ initial, isDemoMode }: { initial: SettingsValues;
   const set = (k: keyof SettingsValues) => (e: React.ChangeEvent<HTMLInputElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
   const num = (k: keyof SettingsValues, suffix?: string) => (
     <div className="relative">
-      <Input inputMode="decimal" value={v[k]} onChange={set(k)} className={suffix ? "pr-14" : undefined} required />
+      <Input inputMode="numeric" value={v[k]} onChange={set(k)} className={suffix ? "pr-14" : undefined} required />
       {suffix && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">{suffix}</span>}
     </div>
   );
@@ -69,7 +69,7 @@ export function SettingsForm({ initial, isDemoMode }: { initial: SettingsValues;
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await updateLibrarySettings({ ...v, currency: v.currency as "USD" | "CAD" | "EUR" | "GBP" });
+          const res = await updateLibrarySettings({ ...v, currency: "INR" });
           if (res.ok) {
             toast.success(res.message);
             router.refresh();
@@ -112,29 +112,20 @@ export function SettingsForm({ initial, isDemoMode }: { initial: SettingsValues;
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label={t("settings.currency")}>
-            <Select value={v.currency} onValueChange={(c) => setV((s) => ({ ...s, currency: c }))}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["USD", "CAD", "EUR", "GBP"].map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <p className="flex h-9 items-center rounded-md border border-input bg-muted/40 px-3 text-sm font-medium">
+              ₹ INR
+            </p>
           </Field>
-          <Field label={t("settings.finePerDay")}>{num("finePerDay", v.currency)}</Field>
+          <Field label={t("settings.finePerDay")}>{num("finePerDay", "₹")}</Field>
           <Field label={t("fields.fineGraceDays")} hint={t("settings.graceHint")}>
             {num("fineGraceDays", t("settings.unitDays"))}
           </Field>
           <Field label={t("settings.maxPerLoan")} hint={t("settings.maxHint")}>
-            {num("maxFine", v.currency)}
+            {num("maxFine", "₹")}
           </Field>
-          <Field label={t("fields.lostItemFee")}>{num("lostItemFee", v.currency)}</Field>
+          <Field label={t("fields.lostItemFee")}>{num("lostItemFee", "₹")}</Field>
           <Field label={t("settings.pauseWhen")} hint={t("settings.pauseHint")}>
-            {num("blockAt", v.currency)}
+            {num("blockAt", "₹")}
           </Field>
         </CardContent>
       </Card>

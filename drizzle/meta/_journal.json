@@ -50,6 +50,13 @@
       "when": 1797752756743,
       "tag": "0006_single_library",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797839156742,
+      "tag": "0007_currency_inr",
+      "breakpoints": true
     }
   ]
 }

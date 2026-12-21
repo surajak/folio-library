@@ -39,7 +39,7 @@ export async function resetDb(db: DB) {
 
 let counter = 0;
 
-/** A library with the default rules unless overridden (14 days, 5 books, $0.25/day...). */
+/** A library with the default rules unless overridden (14 days, 5 books, ₹25/day...). */
 export async function makeLibrary(db: DB, rules: Partial<typeof schema.libraries.$inferInsert> = {}) {
   counter++;
   const [lib] = await db

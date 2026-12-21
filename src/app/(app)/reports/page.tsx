@@ -100,7 +100,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <CardDescription>{t("reports.finesHint", { per })}</CardDescription>
           </CardHeader>
           <CardContent>
-            <FinesChart data={r.periods} bucket={r.bucket as "week" | "month"} currency={lib.currency} />
+            <FinesChart data={r.periods} bucket={r.bucket as "week" | "month"} />
           </CardContent>
         </Card>
       </div>

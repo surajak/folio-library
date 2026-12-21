@@ -90,7 +90,7 @@ export function ChargeFineDialog({ members, currency }: { members: { id: string;
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="fine-amount">{t("members.amountIn", { currency })}</Label>
-              <Input id="fine-amount" inputMode="decimal" placeholder="3.50" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+              <Input id="fine-amount" inputMode="numeric" placeholder="25" value={amount} onChange={(e) => setAmount(e.target.value)} required />
             </div>
             <div className="grid gap-1.5">
               <Label>{t("members.reason")}</Label>

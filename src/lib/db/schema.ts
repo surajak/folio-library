@@ -50,14 +50,19 @@ export const libraries = pgTable("libraries", {
   maxLoans: integer("max_loans").notNull().default(5),
   maxRenewals: integer("max_renewals").notNull().default(2),
   holdPickupDays: integer("hold_pickup_days").notNull().default(3),
-  /** Fines are stored in cents to avoid floating-point money. 0 turns fines off. */
-  finePerDayCents: integer("fine_per_day_cents").notNull().default(25),
+  /**
+   * Money is stored as integer minor units to avoid floating-point arithmetic. The column
+   * names say "cents" for historical reasons; the unit is now paise, so 2500 is ₹25.00.
+   * 0 turns fines off.
+   */
+  finePerDayCents: integer("fine_per_day_cents").notNull().default(2500),
   fineGraceDays: integer("fine_grace_days").notNull().default(0),
-  maxFineCents: integer("max_fine_cents").notNull().default(1000),
-  lostItemFeeCents: integer("lost_item_fee_cents").notNull().default(2000),
+  maxFineCents: integer("max_fine_cents").notNull().default(100000),
+  lostItemFeeCents: integer("lost_item_fee_cents").notNull().default(200000),
   /** Members can't borrow while they owe at least this much. 0 = never block. */
-  blockAtCents: integer("block_at_cents").notNull().default(500),
-  currency: text("currency").notNull().default("USD"),
+  blockAtCents: integer("block_at_cents").notNull().default(50000),
+  /** Indian Rupees only. Validation rejects any other code before it reaches the database. */
+  currency: text("currency").notNull().default("INR"),
   ...timestamps,
 });
 

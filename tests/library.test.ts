@@ -37,7 +37,7 @@ vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: (key: string) => ke
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 let db: DB;
-let lib: Library; // default rules: 14 days, 5 books, 2 renewals, 3-day pickup, $0.25/day, cap $10, block at $5
+let lib: Library; // default rules: 14 days, 5 books, 2 renewals, 3-day pickup, ₹25/day, cap ₹1,000, block at ₹500
 
 beforeAll(async () => {
   db = await getDb();
@@ -163,7 +163,9 @@ describe("borrowing", () => {
     await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
     const { fine } = await addFine({ userId: member.id, amountCents: 1, reason: "damaged", actorId: librarian.id });
-    await expect(borrow(book.id, member.id)).rejects.toThrow(/Unpaid fines of \$5\.00/);
+    await expect(borrow(book.id, member.id)).rejects.toThrow(
+      new RegExp(`Unpaid fines of ₹${(lib.blockAtCents / 100).toFixed(2)}`),
+    );
 
     await resolveFine({ fineId: fine!.id, outcome: "paid", actorId: librarian.id });
     await expect(borrow(book.id, member.id)).resolves.toBeTruthy();
@@ -208,10 +210,11 @@ describe("returning and fines", () => {
 
     const result = await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
-    expect(result).toMatchObject({ late: true, fineCents: 3 * lib.finePerDayCents });
-    expect(await getBalance(db, member.id)).toBe(75);
+    const fine = 3 * lib.finePerDayCents;
+    expect(result).toMatchObject({ late: true, fineCents: fine });
+    expect(await getBalance(db, member.id)).toBe(fine);
     const note = await db.query.notifications.findFirst({ where: and(eq(notifications.userId, member.id), eq(notifications.kind, "fine")) });
-    expect(note?.title).toBe("$0.75 late fee");
+    expect(note?.title).toBe(`₹${(fine / 100).toFixed(2)} late fee`);
   });
 
   it("applies the grace period and the cap", async () => {
@@ -473,19 +476,19 @@ describe("public catalogue", () => {
       maxLoans: 4,
       maxRenewals: 1,
       holdPickupDays: 5,
-      finePerDay: 0.3,
+      finePerDay: 25,
       fineGraceDays: 2,
       maxFine: 12,
       lostItemFee: 25,
       blockAt: 6,
-      currency: "USD",
+      currency: "INR",
     });
 
     expect(result.ok).toBe(true);
     expect(await db.query.libraries.findFirst({ where: eq(libraries.id, lib.id) })).toMatchObject({
       name: "Updated Library",
       loanDays: 21,
-      finePerDayCents: 30,
+      finePerDayCents: 2500,
     });
   });
 });

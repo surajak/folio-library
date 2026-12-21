@@ -81,15 +81,15 @@ describe("translations", () => {
     expect(en.t("loans.dueInDays", { count: 1 })).toBe("Due in 1 day");
     expect(en.t("loans.dueInDays", { count: 3 })).toBe("Due in 3 days");
     expect(fr.t("loans.dueInDays", { count: 3 })).toBe("À rendre dans 3 jours");
-    expect(fr.t("errors.finesBlock", { amount: { cents: 575, currency: "EUR" } })).toMatch(/5,75\s€/);
-    expect(en.money(575, "USD")).toBe("$5.75");
+    expect(fr.t("errors.finesBlock", { amount: { cents: 575, currency: "INR" } })).toMatch(/₹5\.75/);
+    expect(en.money(575)).toBe("₹5.75");
     expect(es.date(new Date("2026-03-05T12:00:00Z"), "short", "UTC")).toMatch(/5 mar/);
     expect(translatorFor("it").relative(Date.now() - 5 * 86_400_000)).toBe("5 giorni fa");
   });
 
   it("fills placeholders with React elements in rich text", () => {
-    const html = renderToStaticMarkup(createElement("p", null, translatorFor("en").rich("dashboard.blocked", { amount: createElement("strong", null, "$6.00") })));
-    expect(html).toBe("<p>You owe <strong>$6.00</strong> in fines. Borrowing is paused until it&#x27;s settled at the desk.</p>");
+    const html = renderToStaticMarkup(createElement("p", null, translatorFor("en").rich("dashboard.blocked", { amount: createElement("strong", null, "₹6.00") })));
+    expect(html).toBe("<p>You owe <strong>₹6.00</strong> in fines. Borrowing is paused until it&#x27;s settled at the desk.</p>");
   });
 
   it("stores database text as keys and shows it in the reader's language", () => {

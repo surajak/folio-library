@@ -36,10 +36,11 @@ export function CirculationChart({ data, bucket }: { data: Period[]; bucket: "we
   );
 }
 
-export function FinesChart({ data, bucket, currency }: { data: Period[]; bucket: "week" | "month"; currency: string }) {
+export function FinesChart({ data, bucket }: { data: Period[]; bucket: "week" | "month" }) {
   const i18n = useI18n();
   const finesConfig = { fines: { label: i18n.t("reports.finesCharged"), color: "var(--chart-2)" } } satisfies ChartConfig;
-  const fmt = new Intl.NumberFormat(i18n.tag, { style: "currency", currency });
+  // Indian Rupees with en-IN grouping, whatever the interface language.
+  const fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
   const rows = data.map((d) => ({ period: d.period, fines: d.finesCents / 100 }));
   return (
     <ChartContainer config={finesConfig} className="aspect-auto h-64 w-full">

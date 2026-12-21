@@ -1,10 +1,12 @@
-// Money is stored as integer cents everywhere; these helpers are pure so the seed script,
-// the server and the tests share exactly the same fine arithmetic.
+// Money is stored as integer minor units (paise) everywhere; these helpers are pure so the
+// seed script, the server and the tests share exactly the same fine arithmetic.
+// Folio serves one library in India, so every amount renders as Indian Rupees with en-IN
+// digit grouping.
 
 const DAY = 24 * 60 * 60 * 1000;
 
-export function formatMoney(cents: number, currency = "USD") {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
+export function formatMoney(cents: number, currency = "INR") {
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(cents / 100);
 }
 
 export type FineRules = { finePerDayCents: number; fineGraceDays: number; maxFineCents: number };
