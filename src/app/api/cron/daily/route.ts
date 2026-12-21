@@ -6,6 +6,7 @@ import { holds } from "@/lib/db/schema";
 import { resetDemoData } from "@/demo/reset";
 import { seedDemo } from "@/demo/seed";
 import { processHoldQueue } from "@/lib/library";
+import { cancelOrphanedRequests, expireLapsedRequests } from "@/lib/borrow-requests";
 import { deliverPendingEmails, generateReminders, pruneNotifications } from "@/lib/reminders";
 
 export const maxDuration = 60;
@@ -38,6 +39,9 @@ export async function GET(req: Request) {
     .where(and(eq(holds.status, "ready"), lt(holds.expiresAt, new Date())));
   for (const { bookId } of stale) await processHoldQueue(db, bookId);
   result.expiredHoldsProcessed = stale.length;
+
+  result.expiredRequests = await expireLapsedRequests(db);
+  result.cancelledRequests = await cancelOrphanedRequests(db);
 
   result.reminders = await generateReminders(db);
   result.emails = await deliverPendingEmails(db);

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { activity, books, borrowRequests, copies, holds, loans, users, type BorrowRequest, type Copy } from "@/lib/db/schema";
 import { activityText, stored } from "@/i18n/stored";
@@ -171,18 +171,19 @@ const requestView = {
 };
 
 export async function listPendingRequests(db: DB): Promise<RequestView[]> {
+  // A lapsed request is not actionable, so staff never see it as pending, even before a sweep.
   return db
     .select(requestView)
     .from(borrowRequests)
     .innerJoin(books, eq(books.id, borrowRequests.bookId))
     .innerJoin(copies, eq(copies.id, borrowRequests.copyId))
     .innerJoin(users, eq(users.id, borrowRequests.userId))
-    .where(eq(borrowRequests.status, "pending"))
+    .where(and(eq(borrowRequests.status, "pending"), gt(borrowRequests.expiresAt, new Date())))
     .orderBy(asc(borrowRequests.createdAt));
 }
 
 export async function listMemberRequests(db: DB, userId: string): Promise<RequestView[]> {
-  return db
+  const rows = await db
     .select(requestView)
     .from(borrowRequests)
     .innerJoin(books, eq(books.id, borrowRequests.bookId))
@@ -190,6 +191,10 @@ export async function listMemberRequests(db: DB, userId: string): Promise<Reques
     .innerJoin(users, eq(users.id, borrowRequests.userId))
     .where(eq(borrowRequests.userId, userId))
     .orderBy(desc(borrowRequests.createdAt));
+  // A lapsed pending request reads as expired to the member without waiting for a sweep;
+  // the stored row is only flipped by the sweep.
+  const now = new Date();
+  return rows.map((row) => (row.status === "pending" && !isRequestLive(row, now) ? { ...row, status: "expired" as const } : row));
 }
 
 export async function withdrawBorrowRequest(db: DB, input: { requestId: string; actorId: string; isStaff: boolean }): Promise<void> {
@@ -267,34 +272,66 @@ export async function cancelOrphanedRequests(db: DB): Promise<number> {
       }
       if (!closeReason) return false;
 
-      const [expired] = await tx
-        .update(borrowRequests)
-        .set({ status: "expired", closeReason, closedAt: now })
-        .where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "pending")))
-        .returning({ id: borrowRequests.id });
-      if (!expired) return false;
-
-      const [member] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
-      const memberName = member?.name ?? member?.email ?? "";
-      await tx.insert(activity).values({
-        actorId: null,
-        action: "loan.request.expired",
-        bookId: request.bookId,
-        subjectUserId: request.userId,
-        ...activityText("loan.request.expired", { member: memberName, title: book.title }),
-      });
-      await notify(tx, {
-        userId: request.userId,
-        kind: "request_expired",
-        title: stored("notify.requestExpired.title", { title: book.title }),
-        body: stored("notify.requestExpired.body", { title: book.title }),
-        href: "/loans?view=mine",
-        createdAt: now,
-        dedupeKey: `borrow_request:${request.id}:expired`,
-      });
-      return true;
+      return closeRequestAsExpired(tx, request, closeReason, now, book.title);
     });
     if (didCancel) cancelled++;
   }
   return cancelled;
+}
+
+/** Flip a pending request to expired, audit it and notify the member. Idempotent via the status guard and the dedupe key. */
+async function closeRequestAsExpired(
+  db: Executor,
+  request: BorrowRequest,
+  closeReason: "time" | "copy_unavailable",
+  now: Date,
+  title: string,
+): Promise<boolean> {
+  const [expired] = await db
+    .update(borrowRequests)
+    .set({ status: "expired", closeReason, closedAt: now })
+    .where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "pending")))
+    .returning({ id: borrowRequests.id });
+  if (!expired) return false;
+
+  const [member] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
+  const memberName = member?.name ?? member?.email ?? "";
+  await db.insert(activity).values({
+    actorId: null,
+    action: "loan.request.expired",
+    bookId: request.bookId,
+    subjectUserId: request.userId,
+    ...activityText("loan.request.expired", { member: memberName, title }),
+  });
+  await notify(db, {
+    userId: request.userId,
+    kind: "request_expired",
+    title: stored("notify.requestExpired.title", { title }),
+    body: stored("notify.requestExpired.body", { title }),
+    href: "/loans?view=mine",
+    createdAt: now,
+    dedupeKey: `borrow_request:${request.id}:expired`,
+  });
+  return true;
+}
+
+/** Flip every lapsed pending request to expired with reason `time`. Safe to run repeatedly. */
+export async function expireLapsedRequests(db: DB): Promise<number> {
+  const lapsed = await db
+    .select({ id: borrowRequests.id })
+    .from(borrowRequests)
+    .where(and(eq(borrowRequests.status, "pending"), lte(borrowRequests.expiresAt, new Date())));
+  let expired = 0;
+  for (const candidate of lapsed) {
+    const didExpire = await db.transaction(async (tx) => {
+      const [request] = await tx.select().from(borrowRequests).where(eq(borrowRequests.id, candidate.id)).for("update");
+      if (!request || request.status !== "pending") return false;
+      const now = new Date();
+      if (isRequestLive(request, now)) return false;
+      const [book] = await tx.select({ title: books.title }).from(books).where(eq(books.id, request.bookId));
+      return closeRequestAsExpired(tx, request, "time", now, book?.title ?? "");
+    });
+    if (didExpire) expired++;
+  }
+  return expired;
 }
