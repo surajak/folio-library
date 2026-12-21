@@ -30,7 +30,21 @@ export const copyStatusEnum = pgEnum("copy_status", [
 ]);
 export const fineReasonEnum = pgEnum("fine_reason", ["overdue", "lost", "damaged"]);
 export const fineStatusEnum = pgEnum("fine_status", ["open", "paid", "waived"]);
-export const notificationKindEnum = pgEnum("notification_kind", ["due_soon", "overdue", "hold_ready", "fine"]);
+export const notificationKindEnum = pgEnum("notification_kind", [
+  "due_soon",
+  "overdue",
+  "hold_ready",
+  "fine",
+  "request_fulfilled",
+  "request_withdrawn",
+  "request_expired",
+]);
+export const borrowRequestStatus = pgEnum("borrow_request_status", [
+  "pending",
+  "fulfilled",
+  "withdrawn",
+  "expired",
+]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -193,6 +207,34 @@ export const holds = pgTable(
   (t) => [index("holds_book_idx").on(t.bookId, t.status)],
 );
 
+export const borrowRequests = pgTable(
+  "borrow_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    copyId: uuid("copy_id")
+      .notNull()
+      .references(() => copies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestedDays: integer("requested_days").notNull(),
+    status: borrowRequestStatus("status").notNull().default("pending"),
+    ...timestamps,
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    closedById: uuid("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closeReason: text("close_reason"),
+  },
+  (t) => [
+    index("borrow_requests_book_status_idx").on(t.bookId, t.status),
+    index("borrow_requests_user_status_idx").on(t.userId, t.status),
+    index("borrow_requests_copy_status_idx").on(t.copyId, t.status),
+  ],
+);
+
 export const fines = pgTable(
   "fines",
   {
@@ -274,6 +316,7 @@ export const librariesRelations = relations(libraries, ({ many }) => ({
 export const usersRelations = relations(users, ({ many }) => ({
   loans: many(loans),
   holds: many(holds),
+  borrowRequests: many(borrowRequests),
   reviews: many(reviews),
   fines: many(fines),
 }));
@@ -282,12 +325,14 @@ export const booksRelations = relations(books, ({ many }) => ({
   copies: many(copies),
   loans: many(loans),
   holds: many(holds),
+  borrowRequests: many(borrowRequests),
   reviews: many(reviews),
 }));
 
 export const copiesRelations = relations(copies, ({ one, many }) => ({
   book: one(books, { fields: [copies.bookId], references: [books.id] }),
   loans: many(loans),
+  borrowRequests: many(borrowRequests),
 }));
 
 export const loansRelations = relations(loans, ({ one }) => ({
@@ -299,6 +344,13 @@ export const loansRelations = relations(loans, ({ one }) => ({
 export const holdsRelations = relations(holds, ({ one }) => ({
   book: one(books, { fields: [holds.bookId], references: [books.id] }),
   user: one(users, { fields: [holds.userId], references: [users.id] }),
+}));
+
+export const borrowRequestsRelations = relations(borrowRequests, ({ one }) => ({
+  book: one(books, { fields: [borrowRequests.bookId], references: [books.id] }),
+  copy: one(copies, { fields: [borrowRequests.copyId], references: [copies.id] }),
+  user: one(users, { fields: [borrowRequests.userId], references: [users.id] }),
+  closedBy: one(users, { fields: [borrowRequests.closedById], references: [users.id] }),
 }));
 
 export const finesRelations = relations(fines, ({ one }) => ({
@@ -331,6 +383,8 @@ export type Copy = typeof copies.$inferSelect;
 export type CopyCondition = (typeof copyConditionEnum.enumValues)[number];
 export type Loan = typeof loans.$inferSelect;
 export type Hold = typeof holds.$inferSelect;
+export type BorrowRequest = typeof borrowRequests.$inferSelect;
+export type BorrowRequestStatus = (typeof borrowRequestStatus.enumValues)[number];
 export type Fine = typeof fines.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type Review = typeof reviews.$inferSelect;

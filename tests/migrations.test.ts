@@ -181,7 +181,7 @@ describe("migrations", () => {
       values ('70000000-0000-0000-0000-0000000000aa', '00000000-0000-0000-0000-0000000000aa', 12345, 'overdue');
     `);
 
-    await run(db, files.at(-1)!);
+    await run(db, files.find((file) => file.startsWith("0007"))!);
 
     const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
     expect(await one<{ currency: string; fine_per_day_cents: number; max_fine_cents: number; lost_item_fee_cents: number; block_at_cents: number }>(
@@ -198,6 +198,63 @@ describe("migrations", () => {
     const db = new PGlite();
     for (const file of files) await run(db, file);
     expect((await db.query(`select * from libraries`)).rows).toHaveLength(0);
+    await db.close();
+  });
+
+  it("0008 adds borrow requests and notification kinds without changing existing tables", async () => {
+    const db = new PGlite();
+    for (const file of files) await run(db, file);
+
+    const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
+    const columns = await one<{ column_name: string }>(
+      `select column_name from information_schema.columns where table_schema = 'public' and table_name = 'borrow_requests' order by column_name`,
+    );
+    expect(columns.map((column) => column.column_name)).toEqual([
+      "book_id",
+      "close_reason",
+      "closed_at",
+      "closed_by_id",
+      "copy_id",
+      "created_at",
+      "expires_at",
+      "id",
+      "requested_days",
+      "status",
+      "user_id",
+    ]);
+
+    const statusValues = await one<{ enumlabel: string }>(
+      `select enumlabel from pg_enum join pg_type on pg_enum.enumtypid = pg_type.oid where pg_type.typname = 'borrow_request_status' order by enumsortorder`,
+    );
+    expect(statusValues.map((value) => value.enumlabel)).toEqual(["pending", "fulfilled", "withdrawn", "expired"]);
+
+    const notificationValues = await one<{ enumlabel: string }>(
+      `select enumlabel from pg_enum join pg_type on pg_enum.enumtypid = pg_type.oid where pg_type.typname = 'notification_kind' order by enumsortorder`,
+    );
+    expect(notificationValues.map((value) => value.enumlabel)).toEqual([
+      "due_soon",
+      "overdue",
+      "hold_ready",
+      "fine",
+      "request_fulfilled",
+      "request_withdrawn",
+      "request_expired",
+    ]);
+
+    expect(await one<{ table_name: string }>(
+      `select table_name from information_schema.tables where table_schema = 'public' and table_name in ('libraries', 'users', 'books', 'copies', 'loans', 'holds', 'fines', 'notifications', 'activity') order by table_name`,
+    ).then((rows) => rows.map((row) => row.table_name))).toEqual([
+      "activity",
+      "books",
+      "copies",
+      "fines",
+      "holds",
+      "libraries",
+      "loans",
+      "notifications",
+      "users",
+    ]);
+
     await db.close();
   });
 
