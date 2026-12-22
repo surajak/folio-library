@@ -381,7 +381,13 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
             {myHistory.map((l) => (
               <li key={l.id}>
                 <Link href={`/books/${l.book.id}`} className="group block space-y-1.5">
-                  <BookCover title={l.book.title} author={l.book.author} coverUrl={l.book.coverUrl} size="sm" />
+                  <BookCover
+                    title={l.book.title}
+                    author={l.book.author}
+                    coverUrl={l.book.coverUrl}
+                    size="sm"
+                    className="transition-transform duration-200 group-hover:-translate-y-1 group-hover:rotate-[-0.6deg]"
+                  />
                   <p className="line-clamp-1 text-xs font-medium group-hover:text-primary">{l.book.title}</p>
                   <p className="text-[0.7rem] text-muted-foreground">{t("loansPage.returnedOn", { date: l.returnedAt! })}</p>
                 </Link>
