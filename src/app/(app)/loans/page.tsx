@@ -15,6 +15,9 @@ import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { BorrowReservedButton, CancelHoldButton, CheckInButton, MarkLostButton, RenewButton } from "../books/[id]/book-actions";
 import { DeskCheckIn } from "./desk-check-in";
+import { PendingRequests } from "./pending-requests";
+import { MyRequests } from "./my-requests";
+import { listMemberRequests, listPendingRequests } from "@/lib/borrow-requests";
 import { getI18n } from "@/i18n/server";
 import type { Translator } from "@/i18n";
 
@@ -49,7 +52,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   const i18n = await getI18n();
   const { t, rich, money, date } = i18n;
 
-  const [myLoans, myHolds, myHistory, myFines] = await Promise.all([
+  const [myLoans, myHolds, myHistory, myFines, myRequests] = await Promise.all([
     db.query.loans.findMany({
       where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)),
       with: { book: true, copy: { columns: { barcode: true } } },
@@ -72,6 +75,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
       orderBy: [sql`case when ${fines.status} = 'open' then 0 else 1 end`, desc(fines.createdAt)],
       limit: 10,
     }),
+    listMemberRequests(db, user.id),
   ]);
 
   const tabs = staff && (
@@ -92,7 +96,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   );
 
   if (view === "desk") {
-    const [active, queue] = await Promise.all([
+    const [active, queue, pendingRequests] = await Promise.all([
       db.query.loans.findMany({
         where: and(isNull(loans.returnedAt), overdueOnly ? lt(loans.dueAt, new Date()) : undefined),
         with: { book: true, user: true, copy: { columns: { barcode: true } } },
@@ -103,6 +107,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
         with: { book: true, user: true },
         orderBy: asc(holds.createdAt),
       }),
+      listPendingRequests(db),
     ]);
     const overdueCount = active.filter((l) => l.dueAt < new Date()).length;
 
@@ -110,6 +115,9 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
       <>
         <PageHeader title={t("nav.loans")} description={t("loansPage.deskDescription", { library: lib.name })} actions={tabs} />
         <DeskCheckIn example={active[0]?.copy.barcode} />
+        <div className="mb-4">
+          <PendingRequests requests={pendingRequests} />
+        </div>
         <div className="mb-4 flex gap-2 text-sm">
           <Link href="/loans" className={cn("rounded-full border px-3 py-1", !overdueOnly && "border-primary bg-accent text-accent-foreground")}>
             {t("loansPage.allActive")}
@@ -265,6 +273,10 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
           </div>
         )}
       </section>
+
+      <div className="mt-10">
+        <MyRequests requests={myRequests} />
+      </div>
 
       <section className="mt-10 space-y-4">
         <h2 className="flex items-center gap-2 text-xl font-semibold">

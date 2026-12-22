@@ -21,6 +21,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { deleteBook } from "@/lib/actions/books";
 import { borrowBook, cancelHold, joinWaitlist, markLost, renewBook, returnBook } from "@/lib/actions/loans";
+import { requestBook, withdrawBorrowRequestAction } from "@/lib/actions/borrow-requests";
 import type { ActionResult } from "@/lib/actions/result";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
@@ -49,6 +50,8 @@ type Props = {
   available: number;
   myLoan: { id: string; dueAt: string; renewals: number } | null;
   myHold: { id: string; status: string; expiresAt: string | null; position: number } | null;
+  /** The member's live pending request on this book, if any. */
+  myRequest: { id: string; expiresAt: string } | null;
   staff: boolean;
   members: { id: string; name: string; email: string }[];
   /** Barcodes of copies on the shelf, for lending a specific copy. */
@@ -57,7 +60,7 @@ type Props = {
   maxRenewals: number;
 };
 
-export function BookActions({ bookId, available, myLoan, myHold, staff, members, freeCopies, loanDays, maxRenewals }: Props) {
+export function BookActions({ bookId, available, myLoan, myHold, myRequest, staff, members, freeCopies, loanDays, maxRenewals }: Props) {
   const { pending, which, run } = useAction();
   const { t, rich, date, relative } = useI18n();
 
@@ -114,10 +117,24 @@ export function BookActions({ bookId, available, myLoan, myHold, staff, members,
         </Button>
       </div>
     );
+  } else if (myRequest) {
+    primary = (
+      <div className="space-y-3">
+        <p className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
+          {t("bookActions.requestPending", { when: relative(new Date(myRequest.expiresAt)) })}
+        </p>
+        <Button variant="outline" className="w-full" disabled={pending} onClick={() => run("withdraw", () => withdrawBorrowRequestAction(myRequest.id))}>
+          <Spin show={pending && which === "withdraw"}>
+            <X />
+          </Spin>
+          {t("bookActions.withdrawRequest")}
+        </Button>
+      </div>
+    );
   } else if (available > 0) {
     primary = (
-      <Button size="lg" className="h-10 w-full" disabled={pending} onClick={() => run("borrow", () => borrowBook(bookId))}>
-        <Spin show={pending && which === "borrow"}>
+      <Button size="lg" className="h-10 w-full" disabled={pending} onClick={() => run("request", () => requestBook(bookId))}>
+        <Spin show={pending && which === "request"}>
           <BookUp />
         </Spin>
         {t("bookActions.borrowFor", { count: loanDays })}
