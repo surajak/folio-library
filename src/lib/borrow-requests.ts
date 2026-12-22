@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { activity, books, borrowRequests, copies, holds, loans, users, type BorrowRequest, type Copy } from "@/lib/db/schema";
 import { activityText, stored } from "@/i18n/stored";
 import { notify } from "@/lib/reminders";
-import { assertBorrowEligibility, LibraryError } from "@/lib/library";
+import { assertBorrowEligibility, LibraryError, notifyWaitlistAvailability } from "@/lib/library";
 import { getLibrarySettings } from "@/lib/settings";
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
@@ -25,10 +25,6 @@ export type RequestView = {
 };
 
 export async function claimableCopy(db: Executor, bookId: string): Promise<Copy | null> {
-  const [{ count: readyHoldCount }] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(holds)
-    .where(and(eq(holds.bookId, bookId), eq(holds.status, "ready")));
   const [copy] = await db
     .select()
     .from(copies)
@@ -37,11 +33,10 @@ export async function claimableCopy(db: Executor, bookId: string): Promise<Copy 
         eq(copies.bookId, bookId),
         eq(copies.status, "active"),
         sql`not exists (select 1 from loans l where l.copy_id = "copies"."id" and l.returned_at is null)`,
-        sql`not exists (select 1 from borrow_requests r where r.copy_id = "copies"."id" and r.status = 'pending')`,
+        sql`not exists (select 1 from borrow_requests r where r.copy_id = "copies"."id" and r.status = 'pending' and r.expires_at > now())`,
       ),
     )
     .orderBy(asc(copies.barcode))
-    .offset(readyHoldCount)
     .limit(1);
   return copy ?? null;
 }
@@ -52,10 +47,18 @@ export async function createBorrowRequest(db: DB, input: { bookId: string; userI
     const rows = (Array.isArray(locked) ? locked : (locked as { rows: unknown[] }).rows) as { id: string }[];
     if (!rows.length) throw new Error("Book not found");
 
+    const now = new Date();
     const [existing] = await tx
       .select({ id: borrowRequests.id })
       .from(borrowRequests)
-      .where(and(eq(borrowRequests.bookId, input.bookId), eq(borrowRequests.userId, input.userId), eq(borrowRequests.status, "pending")))
+      .where(
+        and(
+          eq(borrowRequests.bookId, input.bookId),
+          eq(borrowRequests.userId, input.userId),
+          eq(borrowRequests.status, "pending"),
+          sql`${borrowRequests.expiresAt} > ${now}`,
+        ),
+      )
       .limit(1);
     if (existing) throw new Error("Member already has a pending request for this book");
 
@@ -111,9 +114,8 @@ export async function checkoutBorrowRequest(db: DB, input: { requestId: string; 
         ),
       )
       .orderBy(asc(copies.barcode));
-    const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, request.bookId), eq(holds.status, "ready")) });
     const copyRank = freeCopies.findIndex((freeCopy) => freeCopy.id === request.copyId);
-    if (!copy || copyRank < 0 || copyRank < readyHolds.length) {
+    if (!copy || copyRank < 0) {
       throw new LibraryError("errors.copyUnavailable", { barcode: copy?.barcode ?? "" });
     }
 
@@ -139,6 +141,18 @@ export async function checkoutBorrowRequest(db: DB, input: { requestId: string; 
       .where(and(eq(borrowRequests.id, request.id), eq(borrowRequests.status, "pending")))
       .returning({ id: borrowRequests.id });
     if (!fulfilled) throw new LibraryError("errors.requestNotPending");
+
+    // Borrowing leaves the waitlist; it grants no priority over the copy.
+    await tx
+      .update(holds)
+      .set({ status: "fulfilled" })
+      .where(
+        and(
+          eq(holds.bookId, request.bookId),
+          eq(holds.userId, request.userId),
+          inArray(holds.status, ["waiting", "ready"]),
+        ),
+      );
 
     await tx.insert(activity).values({
       actorId: input.actorId,
@@ -235,6 +249,7 @@ export async function withdrawBorrowRequest(db: DB, input: { requestId: string; 
       createdAt: now,
       dedupeKey: `borrow_request:${request.id}:withdrawn`,
     });
+    await notifyWaitlistAvailability(tx, { bookId: request.bookId, eventKey: `request:${request.id}:released` });
   });
 }
 
@@ -266,9 +281,8 @@ export async function cancelOrphanedRequests(db: DB): Promise<number> {
             ),
           )
           .orderBy(asc(copies.barcode));
-        const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, request.bookId), eq(holds.status, "ready")) });
         const copyRank = freeCopies.findIndex((freeCopy) => freeCopy.id === request.copyId);
-        if (!copy || copyRank < 0 || copyRank < readyHolds.length) closeReason = "copy_unavailable";
+        if (!copy || copyRank < 0) closeReason = "copy_unavailable";
       }
       if (!closeReason) return false;
 
@@ -312,6 +326,7 @@ async function closeRequestAsExpired(
     createdAt: now,
     dedupeKey: `borrow_request:${request.id}:expired`,
   });
+  await notifyWaitlistAvailability(db, { bookId: request.bookId, eventKey: `request:${request.id}:released` });
   return true;
 }
 

@@ -238,11 +238,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                         {staff || h.userId === user.id ? h.user.name ?? h.user.email : t("bookPage.aMember")}
                         {h.userId === user.id && <Badge variant="secondary">{t("bookPage.you")}</Badge>}
                       </span>
-                      {h.status === "ready" ? (
-                        <Badge className="bg-success/15 text-success">{h.expiresAt ? t("bookPage.readyUntil", { date: h.expiresAt }) : t("bookPage.readySoon")}</Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt) })}</span>
-                      )}
+                      <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt) })}</span>
                     </li>
                   ))}
                 </ol>

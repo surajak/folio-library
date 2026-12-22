@@ -422,7 +422,7 @@ export const fr: Messages = {
     description: "Règles de {library}.",
     reminders: "Rappels",
     remindersBody:
-      "Une tâche quotidienne envoie des rappels « bientôt à rendre » 2 jours avant l'échéance, puis des rappels de retard le premier jour et ensuite chaque semaine. Les membres sont aussi avertis quand un exemplaire réservé est prêt et quand une amende est facturée.",
+      "Une tâche quotidienne envoie des rappels « bientôt à rendre » 2 jours avant l'échéance, puis des rappels de retard le premier jour et ensuite chaque semaine. Les membres sont aussi avertis quand un exemplaire en liste d'attente est disponible et quand une amende est facturée.",
     emailOn: "E-mail activé",
     emailOnBody: "Les rappels sont aussi envoyés par e-mail. Les comptes de démo ne reçoivent jamais d'e-mail.",
     inAppOnly: "Dans l'application uniquement",
@@ -817,8 +817,12 @@ export const fr: Messages = {
   },
   notify: {
     holdReady: {
-      title: "« {title} » vous attend",
-      body: "Un exemplaire vous attend sur l'étagère des réservations de {library} jusqu'au {date}.",
+      title: "« {title} » est disponible",
+      body: "Un exemplaire de « {title} » est revenu à {library}. Empruntez-le depuis la fiche du livre.",
+    },
+    holdAvailable: {
+      title: "« {title} » est disponible",
+      body: "Un exemplaire de « {title} » est revenu à {library}. Empruntez-le depuis la fiche du livre.",
     },
     requestWithdrawn: {
       title: "Votre demande pour « {title} » a été retirée",

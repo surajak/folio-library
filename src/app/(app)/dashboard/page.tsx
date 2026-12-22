@@ -14,7 +14,6 @@ import { can } from "@/lib/permissions";
 import { requireUser, type CurrentUser } from "@/lib/session";
 import { getGenreBreakdown, getLibraryStats, getOverdueLoans, getRecentActivity, getTopBooks, getWeeklyLoans } from "@/lib/stats";
 import { cn } from "@/lib/utils";
-import { BorrowReservedButton } from "../books/[id]/book-actions";
 import { GenreChart, WeeklyLoansChart } from "./charts";
 import { Recommendations, RecommendationsSkeleton } from "./recommendations";
 import { getI18n } from "@/i18n/server";
@@ -82,7 +81,7 @@ async function MemberSection({ user }: { user: CurrentUser }) {
   const db = await getDb();
   const staff = can(user.role, "loans:manage");
   const lib = user.library;
-  const { t, rich, money, date, relative } = await getI18n();
+  const { t, rich, money, relative } = await getI18n();
   const [myLoans, myHolds, [{ read }], owed] = await Promise.all([
     db.query.loans.findMany({ where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)), with: { book: true }, orderBy: asc(loans.dueAt) }),
     db.query.holds.findMany({ where: and(eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])), with: { book: true } }),
@@ -90,7 +89,6 @@ async function MemberSection({ user }: { user: CurrentUser }) {
     getBalance(db, user.id),
   ]);
   const blocked = lib.blockAtCents > 0 && owed >= lib.blockAtCents;
-  const ready = myHolds.filter((h) => h.status === "ready");
   const overdue = myLoans.filter((l) => l.dueAt < new Date());
   const dueSoon = myLoans.filter((l) => l.dueAt >= new Date() && differenceInCalendarDays(l.dueAt, new Date()) <= 7);
 
@@ -99,7 +97,7 @@ async function MemberSection({ user }: { user: CurrentUser }) {
 
   return (
     <div className="space-y-6">
-      {(ready.length > 0 || overdue.length > 0 || blocked) && (
+      {(overdue.length > 0 || blocked) && (
         <div className="space-y-2">
           {blocked && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3">
@@ -112,19 +110,6 @@ async function MemberSection({ user }: { user: CurrentUser }) {
               </Button>
             </div>
           )}
-          {ready.map((h) => (
-            <div key={h.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success/8 px-4 py-3">
-              <p className="flex items-center gap-2 text-sm">
-                <BellRing className="size-4 text-success" />
-                <span>
-                  {h.expiresAt
-                    ? rich("dashboard.reservedUntil", { title: <strong>{h.book.title}</strong>, date: date(h.expiresAt, "weekday") })
-                    : rich("dashboard.reserved", { title: <strong>{h.book.title}</strong> })}
-                </span>
-              </p>
-              <BorrowReservedButton bookId={h.book.id} />
-            </div>
-          ))}
           {overdue.map((l) => (
             <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3">
               <p className="flex items-center gap-2 text-sm">
@@ -149,7 +134,7 @@ async function MemberSection({ user }: { user: CurrentUser }) {
             tone={overdue.length ? "danger" : undefined}
             hint={overdue.length ? t("dashboard.overdueCount", { count: overdue.length }) : t("dashboard.allOnTime")}
           />
-          <Stat icon={BellRing} label={t("dashboard.onWaitlists")} value={myHolds.length} hint={ready.length ? t("dashboard.readyCount", { count: ready.length }) : undefined} />
+          <Stat icon={BellRing} label={t("dashboard.onWaitlists")} value={myHolds.length} />
           {owed > 0 ? (
             <Stat
               icon={Receipt}

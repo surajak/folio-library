@@ -422,7 +422,7 @@ export const es: Messages = {
     description: "Normas de {library}.",
     reminders: "Recordatorios",
     remindersBody:
-      "Una tarea diaria envía recordatorios de «vence pronto» 2 días antes del vencimiento y avisos de retraso el primer día y después cada semana. Los socios también reciben aviso cuando un ejemplar reservado está listo y cuando se cobra una multa.",
+      "Una tarea diaria envía recordatorios de «vence pronto» 2 días antes del vencimiento y avisos de retraso el primer día y después cada semana. Los socios también reciben aviso cuando un ejemplar en lista de espera está disponible y cuando se cobra una multa.",
     emailOn: "Correo activado",
     emailOnBody: "Los recordatorios también se envían por correo. Las cuentas de demostración nunca reciben correos.",
     inAppOnly: "Solo en la aplicación",
@@ -817,8 +817,12 @@ export const es: Messages = {
   },
   notify: {
     holdReady: {
-      title: "«{title}» te está esperando",
-      body: "Hay un ejemplar en el estante de reservas de {library} hasta el {date}.",
+      title: "«{title}» ya está disponible",
+      body: "Ha vuelto un ejemplar de «{title}» a {library}. Pídelo desde la ficha del libro.",
+    },
+    holdAvailable: {
+      title: "«{title}» ya está disponible",
+      body: "Ha vuelto un ejemplar de «{title}» a {library}. Pídelo desde la ficha del libro.",
     },
     requestWithdrawn: {
       title: "Se retiró tu solicitud de «{title}»",

@@ -17,7 +17,7 @@ export const roleEnum = pgEnum("role", ["admin", "librarian", "member"]);
 export const invitationStatus = pgEnum("invitation_status", ["active", "claimed", "revoked"]);
 export const holdStatusEnum = pgEnum("hold_status", [
   "waiting", // in the queue
-  "ready", // a copy is reserved for this member
+  "ready", // legacy: a copy was once reserved; now display-only and never blocks borrowing
   "fulfilled", // member borrowed the reserved copy
   "cancelled",
   "expired",

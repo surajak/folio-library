@@ -422,7 +422,7 @@ export const it: Messages = {
     description: "Regole di {library}.",
     reminders: "Promemoria",
     remindersBody:
-      "Un'attività giornaliera invia promemoria di «scadenza vicina» 2 giorni prima della scadenza e avvisi di ritardo il primo giorno e poi ogni settimana. Gli iscritti vengono avvisati anche quando una copia riservata è pronta e quando viene addebitata una multa.",
+      "Un'attività giornaliera invia promemoria di «scadenza vicina» 2 giorni prima della scadenza e avvisi di ritardo il primo giorno e poi ogni settimana. Gli iscritti vengono avvisati anche quando una copia in lista d'attesa è disponibile e quando viene addebitata una multa.",
     emailOn: "Email attiva",
     emailOnBody: "I promemoria vengono inviati anche via email. Gli account demo non ricevono mai email.",
     inAppOnly: "Solo nell'app",
@@ -817,8 +817,12 @@ export const it: Messages = {
   },
   notify: {
     holdReady: {
-      title: "«{title}» ti aspetta",
-      body: "Una copia ti aspetta sullo scaffale delle prenotazioni di {library} fino al {date}.",
+      title: "«{title}» è disponibile",
+      body: "Una copia di «{title}» è tornata a {library}. Richiedila dalla scheda del libro.",
+    },
+    holdAvailable: {
+      title: "«{title}» è disponibile",
+      body: "Una copia di «{title}» è tornata a {library}. Richiedila dalla scheda del libro.",
     },
     requestWithdrawn: {
       title: "La tua richiesta per «{title}» è stata ritirata",

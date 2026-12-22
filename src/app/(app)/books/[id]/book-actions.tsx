@@ -114,32 +114,28 @@ export function BookActions({ bookId, available, myLoan, myHold, myRequest, myRe
         </div>
       </div>
     );
-  } else if (myHold?.status === "ready") {
-    primary = (
-      <div className="space-y-3">
-        <p className="rounded-md bg-success/12 px-3 py-2 text-sm text-success">
-          {myHold.expiresAt ? t("bookActions.reservedUntil", { date: new Date(myHold.expiresAt) }) : t("bookActions.reserved")}
-        </p>
-        <Button className="w-full" disabled={pending} onClick={() => run("borrow", () => borrowBook(bookId))}>
-          <Spin show={pending && which === "borrow"}>
-            <BookUp />
-          </Spin>
-          {t("bookActions.borrowReserved")}
-        </Button>
-      </div>
-    );
   } else if (myHold) {
     primary = (
       <div className="space-y-3">
         <p className="rounded-md bg-muted px-3 py-2 text-sm">
           {rich("bookActions.position", { position: <strong>#{myHold.position}</strong> })}
         </p>
-        <Button variant="outline" className="w-full" disabled={pending} onClick={() => run("cancel", () => cancelHold(myHold.id))}>
-          <Spin show={pending && which === "cancel"}>
-            <X />
-          </Spin>
-          {t("bookActions.leaveWaitlist")}
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          {available > 0 && (
+            <Button disabled={pending} onClick={() => run("request", () => requestBook(bookId))}>
+              <Spin show={pending && which === "request"}>
+                <BookUp />
+              </Spin>
+              {t("bookActions.borrowFor", { count: loanDays })}
+            </Button>
+          )}
+          <Button variant="outline" disabled={pending} onClick={() => run("cancel", () => cancelHold(myHold.id))}>
+            <Spin show={pending && which === "cancel"}>
+              <X />
+            </Spin>
+            {t("bookActions.leaveWaitlist")}
+          </Button>
+        </div>
       </div>
     );
   } else if (myRequest) {
@@ -359,19 +355,6 @@ export function CancelHoldButton({ holdId }: { holdId: string }) {
         <X />
       </Spin>
       {t("common.cancel")}
-    </Button>
-  );
-}
-
-export function BorrowReservedButton({ bookId }: { bookId: string }) {
-  const { pending, run } = useAction();
-  const { t } = useI18n();
-  return (
-    <Button size="sm" disabled={pending} onClick={() => run("borrow", () => borrowBook(bookId))}>
-      <Spin show={pending}>
-        <BookUp />
-      </Spin>
-      {t("bookActions.borrowNow")}
     </Button>
   );
 }

@@ -35,7 +35,7 @@ describe("borrow requests", () => {
     expect(request.createdAt.getTime()).toBeGreaterThanOrEqual(now.getTime());
   }, TIMEOUT);
 
-  it("refuses when every copy is on loan, ready-hold-bound, or already claimed", async () => {
+  it("ignores ready holds when claiming a free copy", async () => {
     const [borrower, holder, requester] = await Promise.all([makeUser(db), makeUser(db), makeUser(db)]);
     const book = await makeBook(db, 3);
     const copiesForBook = await db.select().from(copies).where(eq(copies.bookId, book.id)).orderBy(asc(copies.barcode));
@@ -50,8 +50,26 @@ describe("borrow requests", () => {
       expiresAt: new Date(Date.now() + REQUEST_TTL_MS),
     });
 
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: requester.id });
+
+    expect(request.status).toBe("pending");
+    expect(await db.select().from(borrowRequests).where(eq(borrowRequests.bookId, book.id))).toHaveLength(2);
+  }, TIMEOUT);
+
+  it("refuses when every copy is on loan or already claimed", async () => {
+    const [borrower, claimant, requester] = await Promise.all([makeUser(db), makeUser(db), makeUser(db)]);
+    const book = await makeBook(db, 2);
+    const copiesForBook = await db.select().from(copies).where(eq(copies.bookId, book.id)).orderBy(asc(copies.barcode));
+    const loan = await makeLoan(db, book.id, borrower.id);
+    await db.insert(borrowRequests).values({
+      bookId: book.id,
+      copyId: copiesForBook.find((copy) => copy.id !== loan.copyId)!.id,
+      userId: claimant.id,
+      requestedDays: library.loanDays,
+      expiresAt: new Date(Date.now() + REQUEST_TTL_MS),
+    });
+
     await expect(createBorrowRequest(db, { bookId: book.id, userId: requester.id })).rejects.toThrow();
-    expect(await db.select().from(borrowRequests).where(eq(borrowRequests.bookId, book.id))).toHaveLength(1);
   }, TIMEOUT);
 
   it("refuses a second pending request for the same book by the same member", async () => {
@@ -204,14 +222,17 @@ describe("borrow requests", () => {
     expect(await db.select().from(loans).where(eq(loans.bookId, book.id))).toHaveLength(1);
   }, TIMEOUT);
 
-  it("refuses when the claimed copy is hold-bound", async () => {
+  it("checks out the claimed copy even when another member has a ready hold", async () => {
     const [member, holder, staff] = await Promise.all([makeUser(db), makeUser(db), makeUser(db, "librarian")]);
     const book = await makeBook(db, 2);
     const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
     const hold = await makeHold(db, book.id, holder.id, 0);
     await db.update(holds).set({ status: "ready" }).where(eq(holds.id, hold.id));
 
-    await expect(checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id })).rejects.toBeInstanceOf(LibraryError);
+    const res = await checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id });
+
+    expect(res.loan.userId).toBe(member.id);
+    expect((await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id)))[0].status).toBe("fulfilled");
   }, TIMEOUT);
 
   it("refuses a member blocked by fines", async () => {

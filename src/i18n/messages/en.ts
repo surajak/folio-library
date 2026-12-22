@@ -406,7 +406,7 @@ export const en = {
   settings: {
     description: "Rules for {library}.",
     reminders: "Reminders",
-    remindersBody: "A daily job sends “due soon” reminders 2 days before the due date and overdue reminders on the first day and then weekly. Members also hear when a reserved copy is ready and when a fine is charged.",
+    remindersBody: "A daily job sends “due soon” reminders 2 days before the due date and overdue reminders on the first day and then weekly. Members also hear when a waitlisted copy is available and when a fine is charged.",
     emailOn: "Email on",
     emailOnBody: "Reminders are also emailed. Demo accounts never receive email.",
     inAppOnly: "In-app only",
@@ -798,8 +798,12 @@ export const en = {
   },
   notify: {
     holdReady: {
-      title: "“{title}” is waiting for you",
-      body: "A copy is on the reserve shelf at {library} until {date}.",
+      title: "“{title}” is available now",
+      body: "A copy of “{title}” is back at {library}. Borrow it from the book page.",
+    },
+    holdAvailable: {
+      title: "“{title}” is available now",
+      body: "A copy of “{title}” is back at {library}. Borrow it from the book page.",
     },
     requestWithdrawn: {
       title: "Your request for “{title}” was withdrawn",

@@ -16,7 +16,7 @@ export function AvailabilityBadge({ book, className, long }: { book: Avail; clas
     label = long ? t("availability.ofTotal", { count: available, total: totalCopies }) : totalCopies > 1 ? t("availability.count", { count: available }) : t("books.available");
   } else {
     tone = "out";
-    label = waitingHolds > 0 ? t("availability.waiting", { count: waitingHolds }) : (book.readyHolds ?? 0) > 0 ? t("availability.reserved") : t("books.onLoan");
+    label = waitingHolds > 0 ? t("availability.waiting", { count: waitingHolds }) : t("books.onLoan");
   }
   return (
     <span

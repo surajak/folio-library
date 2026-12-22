@@ -13,7 +13,7 @@ import { fines, holds, loans } from "@/lib/db/schema";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { BorrowReservedButton, CancelHoldButton, CheckInButton, MarkLostButton, RenewButton, ReturnRequestControl } from "../books/[id]/book-actions";
+import { CancelHoldButton, CheckInButton, MarkLostButton, RenewButton, ReturnRequestControl } from "../books/[id]/book-actions";
 import { DeskCheckIn } from "./desk-check-in";
 import { PendingRequests } from "./pending-requests";
 import { MyRequests } from "./my-requests";
@@ -205,11 +205,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                     </TableCell>
                     <TableCell>{h.user.name ?? h.user.email}</TableCell>
                     <TableCell>
-                      {h.status === "ready" ? (
-                        <Badge className="bg-success/15 text-success">{h.expiresAt ? t("loansPage.pickupUntil", { date: h.expiresAt }) : t("bookPage.readySoon")}</Badge>
-                      ) : (
-                        <span className="text-sm text-muted-foreground">{t("loansPage.waitingSince", { date: h.createdAt })}</span>
-                      )}
+                      <span className="text-sm text-muted-foreground">{t("loansPage.waitingSince", { date: h.createdAt })}</span>
                     </TableCell>
                     <TableCell className="text-right">
                       <CancelHoldButton holdId={h.id} />
@@ -310,14 +306,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                   {h.book.title}
                 </Link>
                 <div className="flex items-center gap-2">
-                  {h.status === "ready" ? (
-                    <>
-                      <Badge className="bg-success/15 text-success">{h.expiresAt ? t("bookActions.reservedUntil", { date: h.expiresAt }) : t("bookActions.reserved")}</Badge>
-                      <BorrowReservedButton bookId={h.book.id} />
-                    </>
-                  ) : (
-                    <Badge variant="secondary">{t("loansPage.waitingSince", { date: h.createdAt })}</Badge>
-                  )}
+                  <Badge variant="secondary">{t("loansPage.waitingSince", { date: h.createdAt })}</Badge>
                   <CancelHoldButton holdId={h.id} />
                 </div>
               </li>

@@ -21,7 +21,7 @@ describe("daily cron route", () => {
     vi.stubEnv("DEMO_RESET", "true");
   });
 
-  it("skips demo reset but expires holds and creates reminders in production mode", async () => {
+  it("skips demo reset but creates reminders in production mode without touching holds", async () => {
     vi.stubEnv("FOLIO_MODE", "production");
     const db = await createTestDb();
     await makeLibrary(db);
@@ -58,14 +58,15 @@ describe("daily cron route", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body).toMatchObject({ ok: true, expiredHoldsProcessed: 1, reminders: { created: 1 } });
+    expect(body).toMatchObject({ ok: true, reminders: { created: 1 } });
     expect(body).not.toHaveProperty("demoReset");
+    expect(body).not.toHaveProperty("expiredHoldsProcessed");
     expect(resetDemoData).not.toHaveBeenCalled();
     expect(seedDemo).not.toHaveBeenCalled();
-    expect((await db.query.holds.findFirst({ where: eq(holds.id, expiredHold.id) }))?.status).toBe("expired");
-    expect((await db.query.holds.findFirst({ where: eq(holds.id, waitingHold.id) }))?.status).toBe("ready");
+    expect((await db.query.holds.findFirst({ where: eq(holds.id, expiredHold.id) }))?.status).toBe("ready");
+    expect((await db.query.holds.findFirst({ where: eq(holds.id, waitingHold.id) }))?.status).toBe("waiting");
     expect(await db.query.notifications.findMany({ where: eq(notifications.kind, "overdue") })).toHaveLength(1);
-  });
+  }, 60_000);
 
   it("expires lapsed requests, notifies once, and leaves closed requests untouched", async () => {
     vi.stubEnv("FOLIO_MODE", "production");

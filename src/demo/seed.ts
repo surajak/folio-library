@@ -145,12 +145,12 @@ export async function seedDemo(db: DB): Promise<void> {
   await db.insert(fines).values(fineRows);
 
   const popular = insertedBooks.find((book) => book.title === "Project Hail Mary")!;
-  const [ready] = await db.insert(holds).values({ bookId: popular.id, userId: user("maria@example.com").id, status: "ready", readyAt: new Date(now - DAY), expiresAt: new Date(now + 4 * DAY), createdAt: new Date(now - 9 * DAY) }).returning();
+  const [notified] = await db.insert(holds).values({ bookId: popular.id, userId: user("maria@example.com").id, status: "waiting", createdAt: new Date(now - 9 * DAY) }).returning();
   await db.insert(holds).values([
     { bookId: popular.id, userId: user("member@example.com").id, status: "waiting", createdAt: new Date(now - 3 * DAY) },
     { bookId: popular.id, userId: user("aisha@example.com").id, status: "waiting", createdAt: new Date(now - 2 * DAY) },
   ]);
-  await notify(db, { userId: ready.userId, kind: "hold_ready", title: stored("notify.holdReady.title", { title: popular.title }), body: stored("notify.holdReady.body", { library: library.name, date: ready.expiresAt! }), href: `/books/${popular.id}`, createdAt: SEED_BASE_DATE, dedupeKey: `hold_ready:${ready.id}` });
+  await notify(db, { userId: notified.userId, kind: "hold_ready", title: stored("notify.holdAvailable.title", { title: popular.title }), body: stored("notify.holdAvailable.body", { title: popular.title, library: library.name }), href: `/books/${popular.id}`, createdAt: SEED_BASE_DATE, dedupeKey: `hold_available:${notified.id}:seed` });
 
   const reviewLines = [
     "Couldn't put it down. Finished it in a weekend.", "Slow start, but the last third is fantastic.",

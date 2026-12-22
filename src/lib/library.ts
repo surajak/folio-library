@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db/client";
 import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type Copy, type CopyCondition, type Library, type Loan, type User } from "@/lib/db/schema";
 import { overdueFineCents } from "@/lib/money";
@@ -83,9 +83,9 @@ export type BookListItem = {
   available: number;
 };
 
-export function withAvailability<T extends { totalCopies: number; activeLoans: number; readyHolds: number; pendingClaims: number }>(b: T) {
+export function withAvailability<T extends { totalCopies: number; activeLoans: number; pendingClaims: number }>(b: T) {
   const { pendingClaims, ...book } = b;
-  return { ...book, available: Math.max(0, b.totalCopies - b.activeLoans - b.readyHolds - pendingClaims) };
+  return { ...book, available: Math.max(0, b.totalCopies - b.activeLoans - pendingClaims) };
 }
 
 async function requireLibrarySettings(db: Executor): Promise<Library> {
@@ -153,7 +153,7 @@ export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
   if (params.genre) where.push(eq(books.genre, params.genre));
   if (params.yearFrom) where.push(sql`${books.publishedYear} >= ${params.yearFrom}`);
   if (params.yearTo) where.push(sql`${books.publishedYear} <= ${params.yearTo}`);
-  if (params.availableOnly) where.push(sql`${totalCopiesSql} - ${activeLoansSql} - ${readyHoldsSql} > 0`);
+  if (params.availableOnly) where.push(sql`${totalCopiesSql} - ${activeLoansSql} - ${pendingClaimsSql} > 0`);
 
   const sort = params.sort ?? (q ? "relevance" : "title");
   const orderBy: SQL[] = [];
@@ -215,7 +215,6 @@ export async function getBook(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [owner] = await db.select({ id: books.id }).from(books).where(eq(books.id, id));
   if (!owner) return null;
-  await processHoldQueue(db, id);
   const [row] = await db
     .select({ ...bookListColumns, description: books.description, updatedAt: books.updatedAt })
     .from(books)
@@ -230,7 +229,7 @@ export async function getBook(id: string) {
     db.query.holds.findMany({
       where: and(eq(holds.bookId, id), inArray(holds.status, ["waiting", "ready"])),
       with: { user: { columns: { id: true, name: true, email: true } } },
-      orderBy: [sql`case when ${holds.status} = 'ready' then 0 else 1 end`, asc(holds.createdAt)],
+      orderBy: asc(holds.createdAt),
     }),
     db.query.reviews.findMany({
       where: eq(reviews.bookId, id),
@@ -274,51 +273,44 @@ export async function getSimilarBooks(book: { id: string; genre: string | null; 
 // ---------------------------------------------------------------------------
 
 /**
- * Expires reservations that were not picked up in time and promotes the next
- * people in line while copies are free. Safe to call any time.
+ * A hold is an availability notice, not a reservation: when a copy becomes free, tell every
+ * eligible member on the waitlist and leave the copy for whoever borrows it first.
+ * `eventKey` identifies what freed the copy, so one event notifies each member once.
  */
-export async function processHoldQueue(db: Executor, bookId: string) {
-  const now = new Date();
-  await db
-    .update(holds)
-    .set({ status: "expired" })
-    .where(and(eq(holds.bookId, bookId), eq(holds.status, "ready"), lt(holds.expiresAt, now)));
-
+export async function notifyWaitlistAvailability(
+  db: Executor,
+  { bookId, eventKey }: { bookId: string; eventKey: string },
+): Promise<number> {
   const [book] = await db
-    .select({ totalCopies: totalCopiesSql, activeLoans: activeLoansSql, readyHolds: readyHoldsSql, pendingClaims: pendingClaimsSql, title: books.title })
+    .select({ totalCopies: totalCopiesSql, activeLoans: activeLoansSql, pendingClaims: pendingClaimsSql, title: books.title })
     .from(books)
     .where(eq(books.id, bookId));
-  if (!book) return;
-  let free = book.totalCopies - book.activeLoans - book.readyHolds - book.pendingClaims;
-  if (free <= 0) return;
+  if (!book) return 0;
+  if (book.totalCopies - book.activeLoans - book.pendingClaims <= 0) return 0;
 
   const lib = await requireLibrarySettings(db);
   const waiting = await db.query.holds.findMany({
-    where: and(eq(holds.bookId, bookId), eq(holds.status, "waiting")),
-    orderBy: asc(holds.createdAt),
-    with: { user: { columns: { name: true, email: true } } },
-    limit: free,
+    where: and(
+      eq(holds.bookId, bookId),
+      eq(holds.status, "waiting"),
+      // Members who already have the book or are already in the borrowing flow get nothing new.
+      sql`not exists (select 1 from loans l where l.book_id = "holds"."book_id" and l.user_id = "holds"."user_id" and l.returned_at is null)`,
+      sql`not exists (select 1 from borrow_requests br where br.book_id = "holds"."book_id" and br.user_id = "holds"."user_id" and br.status = 'pending' and br.expires_at > now())`,
+      // Accounts without library access are not eligible for availability notifications.
+      sql`not exists (select 1 from users u where u.id = "holds"."user_id" and u.role is null)`,
+    ),
   });
-  for (const h of waiting) {
-    if (free <= 0) break;
-    const expiresAt = new Date(now.getTime() + lib.holdPickupDays * DAY);
-    await db.update(holds).set({ status: "ready", readyAt: now, expiresAt }).where(eq(holds.id, h.id));
-    await db.insert(activity).values({
-      action: "hold.ready",
-      bookId,
-      subjectUserId: h.userId,
-      ...activityText("activity.holdReady", { title: book.title, member: h.user.name ?? h.user.email }),
-    });
+  for (const hold of waiting) {
     await notify(db, {
-      userId: h.userId,
+      userId: hold.userId,
       kind: "hold_ready",
-      title: stored("notify.holdReady.title", { title: book.title }),
-      body: stored("notify.holdReady.body", { library: lib.name, date: expiresAt }),
+      title: stored("notify.holdAvailable.title", { title: book.title }),
+      body: stored("notify.holdAvailable.body", { title: book.title, library: lib.name }),
       href: `/books/${bookId}`,
-      dedupeKey: `hold_ready:${h.id}`,
+      dedupeKey: `hold_available:${hold.id}:${eventKey}`,
     });
-    free--;
   }
+  return waiting.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -412,7 +404,6 @@ export async function borrowBook({
   const db = await getDb();
   return db.transaction(async (tx) => {
     const book = await lockBook(tx, bookId);
-    await processHoldQueue(tx, bookId);
     const { lib, member } = await assertBorrowEligibility(tx, { bookId, userId, actorId });
 
     // Free copies: active and not currently on loan.
@@ -444,14 +435,8 @@ export async function borrowBook({
     const pendingRequest = pending.find((r) => r.userId === userId);
     const claimedByOthers = new Set(pending.filter((r) => r.userId !== userId).map((r) => r.copyId));
     const selectable = free.filter((c) => !claimedByOthers.has(c.id));
-
-    const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, bookId), eq(holds.status, "ready")) });
-    const myReady = readyHolds.find((h) => h.userId === userId);
-    const reservedForOthers = readyHolds.length - (myReady ? 1 : 0);
-    if (selectable.length - reservedForOthers <= 0) {
-      throw new LibraryError(
-        (reservedForOthers > 0 || claimedByOthers.size > 0) && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies",
-      );
+    if (selectable.length <= 0) {
+      throw new LibraryError(claimedByOthers.size > 0 && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies");
     }
     let copy = selectable[0];
     if (pendingRequest) {
@@ -465,12 +450,11 @@ export async function borrowBook({
       copy = match;
     }
 
-    if (myReady) await tx.update(holds).set({ status: "fulfilled" }).where(eq(holds.id, myReady.id));
-    // A member borrowing directly leaves the queue.
+    // Borrowing leaves the waitlist; it grants no priority over the copy.
     await tx
       .update(holds)
       .set({ status: "fulfilled" })
-      .where(and(eq(holds.bookId, bookId), eq(holds.userId, userId), eq(holds.status, "waiting")));
+      .where(and(eq(holds.bookId, bookId), eq(holds.userId, userId), inArray(holds.status, ["waiting", "ready"])));
 
     const [loan] = await tx
       .insert(loans)
@@ -559,7 +543,7 @@ export async function applyReturn(
       amount: fine ? money(fine.amountCents, lib) : null,
     }),
   });
-  await processHoldQueue(tx, loan.bookId);
+  await notifyWaitlistAvailability(tx, { bookId: loan.bookId, eventKey: `return:${loan.id}` });
   return {
     title: options.title,
     late,
@@ -734,7 +718,6 @@ export async function placeHold({ bookId, userId }: { bookId: string; userId: st
       subjectUserId: userId,
       ...activityText("activity.holdPlace", { member: member?.name ?? member?.email ?? "?", title: book.title }),
     });
-    await processHoldQueue(tx, bookId);
     // Compare inside SQL: Postgres keeps microseconds, a JavaScript Date only milliseconds.
     const position = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -756,7 +739,6 @@ export async function cancelHold({ holdId, actorId, isStaff }: { holdId: string;
   if (!hold || !["waiting", "ready"].includes(hold.status)) throw new LibraryError("errors.holdNotFound");
   if (!isStaff && hold.userId !== actorId) throw new LibraryError("errors.cancelOwn");
   await db.update(holds).set({ status: "cancelled" }).where(eq(holds.id, holdId));
-  await processHoldQueue(db, hold.bookId);
   return { title: hold.book.title };
 }
 
@@ -812,7 +794,7 @@ export async function addCopies(
         }),
       });
     }
-    await processHoldQueue(t, bookId); // new copies may serve the waitlist
+    await notifyWaitlistAvailability(t, { bookId, eventKey: `copies:${created[0].id}` });
     return { title: book.title, barcodes: created.map((c) => c.barcode) };
   };
   if (tx) return work(tx);
@@ -860,7 +842,9 @@ export async function updateCopy({
         condition: keyParam(`conditions.${patch.condition ?? copy.condition}`),
       }),
     });
-    await processHoldQueue(tx, copy.bookId);
+    if (patch.status === "active" && copy.status !== "active") {
+      await notifyWaitlistAvailability(tx, { bookId: copy.bookId, eventKey: `copy:${copyId}:restored` });
+    }
     return { barcode: copy.barcode, title: copy.book.title, what };
   });
 }

@@ -34,8 +34,8 @@ Strict rules:
 - Keep answers concise (under ~150 words unless asked for more). Use a short bullet list for multiple suggestions, no tables.
 
 Library rules: loans last ${l.loanDays} days, members can have up to ${l.maxLoans} books at a time, a loan can be renewed ${l.maxRenewals} times
-unless someone is waiting, and when a book is fully checked out members can join a waitlist; the next person in line gets a
-copy reserved for ${l.holdPickupDays} days. Fines: ${fines}.
+unless someone is waiting, and when a book is fully checked out members can join a waitlist; when a copy becomes available everyone
+on the waitlist is notified. Fines: ${fines}.
 
 Catalogue (id | title | author | genre | year | tags | status):
 ${ctx.catalogue}

@@ -103,10 +103,10 @@ describe("translations", () => {
   });
 
   it("stores database text as keys and shows it in the reader's language", () => {
-    const text = stored("notify.holdReady.body", { library: "Central", date: new Date("2026-03-05T12:00:00Z") });
+    const text = stored("notify.holdReady.body", { library: "Central" });
     expect(JSON.parse(JSON.stringify(text))).toEqual(text); // survives jsonb
-    expect(english(text)).toBe("A copy is on the reserve shelf at Central until Mar 5.");
-    expect(renderStored(translatorFor("fr"), text, "fallback")).toContain("jusqu'au 5 mars");
+    expect(english(text)).toBe("A copy of “{title}” is back at Central. Borrow it from the book page.");
+    expect(renderStored(translatorFor("fr"), text, "fallback")).toContain("depuis la fiche du livre");
     expect(renderStored(translatorFor("fr"), null, "old English text")).toBe("old English text");
   });
 
