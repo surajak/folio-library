@@ -32,6 +32,10 @@ Pick a demo account on the login page (one click, no password). The data resets 
 - **AI features** (free, no API key): an "Ask the Librarian" chat that only recommends books the library has, natural-language "smart search", personal picks, and auto-written book descriptions. Each has a non-AI fallback.
 - **Extras:** library rules and fines, notifications, reports with CSV exports, an activity log, a public catalogue, four languages, dark mode and a mobile layout.
 
+## Borrowing workflow
+
+Members request, staff issue. A member clicks "Borrow for X days" on an available book and a borrowing request is created that holds one copy for 30 minutes; nothing is loaned yet. Staff see pending requests on the Loans desk and either check the book out — which creates the loan dated from that moment — or withdraw the request. A request staff never touch expires on its own after 30 minutes, and taking the last copy cancels anyone still waiting behind it. Members can withdraw their own request at any time while it is pending.
+
 ## Run it locally
 
 Requirements: **Node.js 20.9+**. No database or accounts needed.

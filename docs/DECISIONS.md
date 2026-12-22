@@ -48,6 +48,10 @@ Short notes on the choices behind Folio, what they cost, and what I'd do next. T
 - GitHub Actions runs lint, typecheck, a production build, and the tests twice: on the embedded database and on a real Postgres server through the production driver. The second run exists because a raw SQL fragment with a JavaScript `Date` worked on the embedded database but not on Neon; this catches that class of bug before it ships.
 - The deploy guard fails a Vercel build without `DATABASE_URL`, instead of shipping a site that crashes on first load.
 
+## Borrowing requests
+
+A member's "Borrow for X days" no longer issues a loan. It creates a borrowing request that reserves one specific copy for 30 minutes and waits for a staff member. A loan exists only when staff check the request out, or when the member actually borrows the claimed copy; a direct staff issue closes a pending request on the same book. Requests expire on their own after 30 minutes, enforced lazily on every read and swept by the daily cron, so a lapsed request can never be checked out even if the scheduler is late. Taking the last copy cancels the rest of the line with reason `copy_unavailable`. Pending claims subtract from both reported availability and hold promotion, so a request can neither starve nor jump the waitlist. The lifecycle lives in the `borrow_requests` table and `src/lib/borrow-requests.ts`; the migration is additive and existing loans, holds and fines are untouched.
+
 ## What I'd do next
 
 - **Online payments** (e.g. Stripe Checkout) so members can pay fines themselves; today staff record payments at the desk.
