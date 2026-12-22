@@ -38,6 +38,9 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "request_fulfilled",
   "request_withdrawn",
   "request_expired",
+  "return_confirmed",
+  "return_withdrawn",
+  "return_expired",
 ]);
 export const borrowRequestStatus = pgEnum("borrow_request_status", [
   "pending",
@@ -235,6 +238,44 @@ export const borrowRequests = pgTable(
   ],
 );
 
+export const returnRequestStatus = pgEnum("return_request_status", [
+  "pending",
+  "confirmed",
+  "withdrawn",
+  "expired",
+]);
+
+export const returnRequests = pgTable(
+  "return_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    loanId: uuid("loan_id")
+      .notNull()
+      .references(() => loans.id, { onDelete: "cascade" }),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    copyId: uuid("copy_id")
+      .notNull()
+      .references(() => copies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: returnRequestStatus("status").notNull().default("pending"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedById: uuid("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+    closeReason: text("close_reason"),
+  },
+  (t) => [
+    index("return_requests_loan_status_idx").on(t.loanId, t.status),
+    index("return_requests_user_requested_idx").on(t.userId, t.requestedAt),
+    index("return_requests_status_expires_idx").on(t.status, t.expiresAt),
+    uniqueIndex("return_requests_one_pending_per_loan_idx").on(t.loanId).where(sql`${t.status} = 'pending'`),
+  ],
+);
+
 export const fines = pgTable(
   "fines",
   {
@@ -385,6 +426,7 @@ export type Loan = typeof loans.$inferSelect;
 export type Hold = typeof holds.$inferSelect;
 export type BorrowRequest = typeof borrowRequests.$inferSelect;
 export type BorrowRequestStatus = (typeof borrowRequestStatus.enumValues)[number];
+export type ReturnRequest = typeof returnRequests.$inferSelect;
 export type Fine = typeof fines.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type Review = typeof reviews.$inferSelect;

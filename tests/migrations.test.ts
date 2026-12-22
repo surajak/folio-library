@@ -248,6 +248,9 @@ describe("migrations", () => {
       "request_fulfilled",
       "request_withdrawn",
       "request_expired",
+      "return_confirmed",
+      "return_withdrawn",
+      "return_expired",
     ]);
 
     expect(await one<{ table_name: string }>(
@@ -279,6 +282,42 @@ describe("migrations", () => {
     ]));
     expect((await db.query(`select status from invitations`)).rows).toEqual([]);
     expect((await db.query<{ n: number }>(`select count(*)::int as n from libraries`)).rows).toEqual(before);
+    await db.close();
+  });
+
+  it("0009 adds return requests without changing existing tables", async () => {
+    const db = new PGlite();
+    for (const file of files) await run(db, file);
+    const one = async <T,>(q: string) => (await db.query<T>(q)).rows;
+
+    const columns = await one<{ column_name: string }>(
+      `select column_name from information_schema.columns where table_schema = 'public' and table_name = 'return_requests' order by column_name`,
+    );
+    expect(columns.map((c) => c.column_name)).toEqual([
+      "book_id", "close_reason", "closed_at", "closed_by_id", "copy_id",
+      "expires_at", "id", "loan_id", "requested_at", "status", "user_id",
+    ]);
+
+    const statusValues = await one<{ enumlabel: string }>(
+      `select enumlabel from pg_enum join pg_type on pg_enum.enumtypid = pg_type.oid where pg_type.typname = 'return_request_status' order by enumsortorder`,
+    );
+    expect(statusValues.map((v) => v.enumlabel)).toEqual(["pending", "confirmed", "withdrawn", "expired"]);
+
+    const kinds = await one<{ enumlabel: string }>(
+      `select enumlabel from pg_enum join pg_type on pg_enum.enumtypid = pg_type.oid where pg_type.typname = 'notification_kind' order by enumsortorder`,
+    );
+    expect(kinds.map((k) => k.enumlabel).slice(-3)).toEqual(["return_confirmed", "return_withdrawn", "return_expired"]);
+
+    // The partial unique index refuses a second pending request for one loan.
+    const [{ id: userId }] = await one<{ id: string }>(`insert into users (email, name) values ('r@test.local', 'R') returning id`);
+    const [{ id: bookId }] = await one<{ id: string }>(`insert into books (title, author) values ('T', 'A') returning id`);
+    const [{ id: copyId }] = await one<{ id: string }>(`insert into copies (book_id, barcode) values ('${bookId}', 'B1') returning id`);
+    const [{ id: loanId }] = await one<{ id: string }>(`insert into loans (book_id, copy_id, user_id, due_at) values ('${bookId}', '${copyId}', '${userId}', now()) returning id`);
+    await db.exec(`insert into return_requests (loan_id, book_id, copy_id, user_id, expires_at) values ('${loanId}', '${bookId}', '${copyId}', '${userId}', now())`);
+    await expect(
+      db.exec(`insert into return_requests (loan_id, book_id, copy_id, user_id, expires_at) values ('${loanId}', '${bookId}', '${copyId}', '${userId}', now())`),
+    ).rejects.toThrow();
+
     await db.close();
   });
 });
