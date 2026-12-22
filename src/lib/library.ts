@@ -1,12 +1,13 @@
 import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db/client";
-import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type CopyCondition, type Library } from "@/lib/db/schema";
+import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type Copy, type CopyCondition, type Library, type Loan, type User } from "@/lib/db/schema";
 import { overdueFineCents } from "@/lib/money";
 import { notify } from "@/lib/reminders";
 import { AppError } from "@/lib/errors";
 import { activityText, keyParam, stored, type StoredText } from "@/i18n/stored";
 import { getLibrarySettings } from "@/lib/settings";
+import { closeReturnRequestForLoan } from "@/lib/return-requests";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -508,6 +509,56 @@ export async function borrowBook({
   });
 }
 
+export type ReturnResult = {
+  title: string;
+  late: boolean;
+  fineCents: number;
+  currency: string;
+  memberName: string;
+};
+
+/** Shared return effects: close the loan, record condition, charge overdue fee, log and release holds. */
+export async function applyReturn(
+  tx: Executor,
+  loan: Loan & { user: User; copy: Copy },
+  lib: Library,
+  options: { actorId: string; title: string; condition?: CopyCondition },
+): Promise<ReturnResult> {
+  const now = new Date();
+  await tx.update(loans).set({ returnedAt: now }).where(eq(loans.id, loan.id));
+  if (options.condition && options.condition !== loan.copy.condition) {
+    await tx.update(copies).set({ condition: options.condition }).where(eq(copies.id, loan.copyId));
+  }
+  const late = loan.dueAt < now;
+  const fine = await chargeFine(tx, lib, {
+    userId: loan.userId,
+    loanId: loan.id,
+    amountCents: overdueFineCents(lib, loan.dueAt, now),
+    reason: "overdue",
+    about: stored("notify.fine.aboutLate", { title: options.title }),
+  });
+  await tx.insert(activity).values({
+    actorId: options.actorId,
+    action: "loan.return",
+    bookId: loan.bookId,
+    subjectUserId: loan.userId,
+    ...activityText(fine ? "activity.returnFine" : late ? "activity.returnLate" : "activity.return", {
+      member: loan.user.name ?? loan.user.email,
+      title: options.title,
+      barcode: loan.copy.barcode,
+      amount: fine ? money(fine.amountCents, lib) : null,
+    }),
+  });
+  await processHoldQueue(tx, loan.bookId);
+  return {
+    title: options.title,
+    late,
+    fineCents: fine?.amountCents ?? 0,
+    currency: lib.currency,
+    memberName: loan.user.name ?? loan.user.email,
+  };
+}
+
 /**
  * Closes a loan. Late returns are charged by the library's fine rules; staff can record the
  * copy's condition at check-in.
@@ -525,40 +576,22 @@ export async function returnLoan({
 }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const loan = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
+    const initial = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
+    if (!initial) throw new LibraryError("errors.loanNotFound");
+    const book = await lockBook(tx, initial.bookId);
+    const [loan] = await tx.select().from(loans).where(eq(loans.id, loanId)).for("update");
     if (!loan) throw new LibraryError("errors.loanNotFound");
     if (loan.returnedAt) throw new LibraryError("errors.alreadyReturned");
     if (!isStaff && loan.userId !== actorId) throw new LibraryError("errors.returnOwn");
-    const book = await lockBook(tx, loan.bookId);
     const lib = await requireLibrarySettings(tx);
 
-    const now = new Date();
-    await tx.update(loans).set({ returnedAt: now }).where(eq(loans.id, loanId));
-    if (isStaff && condition && condition !== loan.copy.condition) {
-      await tx.update(copies).set({ condition }).where(eq(copies.id, loan.copyId));
-    }
-    const late = loan.dueAt < now;
-    const fine = await chargeFine(tx, lib, {
-      userId: loan.userId,
-      loanId,
-      amountCents: overdueFineCents(lib, loan.dueAt, now),
-      reason: "overdue",
-      about: stored("notify.fine.aboutLate", { title: book.title }),
-    });
-    await tx.insert(activity).values({
+    const result = await applyReturn(tx, { ...loan, user: initial.user, copy: initial.copy }, lib, {
       actorId,
-      action: "loan.return",
-      bookId: loan.bookId,
-      subjectUserId: loan.userId,
-      ...activityText(fine ? "activity.returnFine" : late ? "activity.returnLate" : "activity.return", {
-        member: loan.user.name ?? loan.user.email,
-        title: book.title,
-        barcode: loan.copy.barcode,
-        amount: fine ? money(fine.amountCents, lib) : null,
-      }),
+      title: book.title,
+      condition: isStaff ? condition : undefined,
     });
-    await processHoldQueue(tx, loan.bookId);
-    return { title: book.title, late, fineCents: fine?.amountCents ?? 0, currency: lib.currency, memberName: loan.user.name ?? loan.user.email };
+    await closeReturnRequestForLoan(tx, { loanId, status: "confirmed", actorId, reason: null });
+    return result;
   });
 }
 
@@ -638,6 +671,7 @@ export async function markLoanLost({ loanId, actorId }: { loanId: string; actorI
         amount: fine ? money(fine.amountCents, lib) : null,
       }),
     });
+    await closeReturnRequestForLoan(tx, { loanId, status: "expired", actorId, reason: "lost" });
     return { title: book.title, barcode: loan.copy.barcode, feeCents: fine?.amountCents ?? 0, currency: lib.currency };
   });
 }

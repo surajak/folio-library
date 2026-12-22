@@ -51,9 +51,8 @@ function returnedMessage({ t }: Translator, res: { title: string; late: boolean;
 
 export async function returnBook(loanId: string, copyCondition?: string) {
   return run(async () => {
-    const user = await authorize();
-    const staff = can(user.role, "loans:manage");
-    const res = await giveBack({ loanId, actorId: user.id, isStaff: staff, condition: staff ? condition.parse(copyCondition) : undefined });
+    const user = await authorize("loans:manage");
+    const res = await giveBack({ loanId, actorId: user.id, isStaff: true, condition: condition.parse(copyCondition) });
     revalidatePath("/", "layout");
     sendEmailsLater();
     return { message: returnedMessage(await getI18n(), res) };

@@ -1,7 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
-import { activity, copies, loans, notifications, returnRequests } from "@/lib/db/schema";
+import { activity, copies, fines, loans, notifications, returnRequests } from "@/lib/db/schema";
+import { getLibrarySettings } from "@/lib/settings";
 import { createTestDb, makeBook, makeLibrary, makeLoan, makeUser, resetDb } from "./helpers/db";
 import {
   RETURN_REQUEST_TTL_MS,
@@ -214,6 +215,21 @@ describe("return requests", () => {
     expect(note).toMatchObject({ userId: member.id, dedupeKey: `return_request:${request.id}:confirmed` });
   }, TIMEOUT);
 
+  it("confirming a live request closes the loan and charges the overdue fine at confirmation time", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, member.id, -3);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    const lib = (await getLibrarySettings(db))!;
+
+    await confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id });
+
+    expect((await db.query.loans.findFirst({ where: eq(loans.id, loan.id) }))?.returnedAt).toBeInstanceOf(Date);
+    const memberFines = await db.select().from(fines).where(eq(fines.userId, member.id));
+    expect(memberFines).toMatchObject([{ reason: "overdue", amountCents: 3 * lib.finePerDayCents, loanId: loan.id }]);
+  }, TIMEOUT);
+
   it("a lapsed request cannot be confirmed and stays untouched until sweep", async () => {
     const member = await makeUser(db);
     const librarian = await makeUser(db, "librarian");
@@ -226,6 +242,23 @@ describe("return requests", () => {
       confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id }),
     ).rejects.toMatchObject({ key: "errors.returnRequestExpired" });
     expect((await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) }))?.status).toBe("pending");
+  }, TIMEOUT);
+
+  it("confirming after another path closed the loan marks the request expired/loan_closed", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    await db.update(loans).set({ returnedAt: new Date() }).where(eq(loans.id, loan.id));
+
+    await expect(
+      confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id }),
+    ).rejects.toMatchObject({ key: "errors.returnRequestExpired" });
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "loan_closed",
+    });
   }, TIMEOUT);
 
   it("a second confirm is rejected", async () => {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { returnRequests } from "@/lib/db/schema";
+import { loans, returnRequests } from "@/lib/db/schema";
 import { createReturnRequest } from "@/lib/return-requests";
 import { createTestDb, makeBook, makeLibrary, makeLoan, makeUser } from "./helpers/db";
 import type { DB } from "@/lib/db/client";
@@ -9,6 +9,7 @@ import type { DB } from "@/lib/db/client";
 vi.mock("@/lib/db/client", () => ({ getDb: vi.fn() }));
 vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: (key: string) => key, tk: (key: string) => key }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/server", () => ({ after: vi.fn() }));
 // Mock only the session source; the real authorize/getCurrentUser gate still runs.
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
@@ -103,5 +104,18 @@ describe("return request actions", () => {
     const allowed = await withdrawReturnRequestAction(request.id);
     expect(allowed).toMatchObject({ ok: true, message: "actions.returnRequestWithdrawn" });
     expect((await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) }))?.status).toBe("withdrawn");
+  });
+
+  it("member self-return is refused by the returnBook action", async () => {
+    const member = await makeUser(db, "member");
+    const book = await makeBook(db, 1, "Self Return Blocked");
+    const loan = await makeLoan(db, book.id, member.id);
+    await signInAs(member.id);
+
+    const { returnBook } = await import("@/lib/actions/loans");
+    const res = await returnBook(loan.id);
+
+    expect(res).toMatchObject({ ok: false, error: "errors.noPermission" });
+    expect((await db.query.loans.findFirst({ where: eq(loans.id, loan.id) }))?.returnedAt).toBeNull();
   });
 });

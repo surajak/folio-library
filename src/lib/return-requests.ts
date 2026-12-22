@@ -4,7 +4,8 @@ import type { DB } from "@/lib/db/client";
 import { activity, books, copies, loans, returnRequests, users, type ReturnRequest } from "@/lib/db/schema";
 import { activityText, stored } from "@/i18n/stored";
 import { notify } from "@/lib/reminders";
-import { LibraryError } from "@/lib/library";
+import { LibraryError, applyReturn } from "@/lib/library";
+import { getLibrarySettings } from "@/lib/settings";
 
 type Executor = DB | Parameters<Parameters<DB["transaction"]>[0]>[0];
 
@@ -167,39 +168,116 @@ export async function confirmReturnRequest(
   db: DB,
   input: { requestId: string; actorId: string },
 ): Promise<{ request: ReturnRequest; title: string; barcode: string; memberName: string }> {
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const [initial] = await tx
       .select({ bookId: returnRequests.bookId })
       .from(returnRequests)
       .where(eq(returnRequests.id, input.requestId));
-    if (!initial) throw new LibraryError("errors.returnRequestNotFound");
+    if (!initial) return { ok: false as const, key: "errors.returnRequestNotFound" as const };
 
     const [book] = await tx
       .select({ id: books.id, title: books.title })
       .from(books)
       .where(eq(books.id, initial.bookId))
       .for("update");
-    if (!book) throw new LibraryError("errors.bookGone");
+    if (!book) return { ok: false as const, key: "errors.returnRequestNotFound" as const };
     const [request] = await tx.select().from(returnRequests).where(eq(returnRequests.id, input.requestId)).for("update");
-    if (!request || request.bookId !== book.id) throw new LibraryError("errors.returnRequestNotFound");
-    if (request.status !== "pending") throw new LibraryError("errors.returnRequestNotPending");
+    if (!request || request.bookId !== book.id) {
+      return { ok: false as const, key: "errors.returnRequestNotFound" as const };
+    }
+    if (request.status !== "pending") {
+      return { ok: false as const, key: "errors.returnRequestNotPending" as const };
+    }
     const now = new Date();
-    if (!isReturnRequestLive(request, now)) throw new LibraryError("errors.returnRequestExpired");
+    if (!isReturnRequestLive(request, now)) {
+      return { ok: false as const, key: "errors.returnRequestExpired" as const };
+    }
 
-    const [copy] = await tx.select({ barcode: copies.barcode }).from(copies).where(eq(copies.id, request.copyId));
-    const [actor] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.actorId));
-    const [member] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
-    const actorName = actor?.name ?? actor?.email ?? "";
+    const [loan] = await tx.select().from(loans).where(eq(loans.id, request.loanId)).for("update");
+    const [copy] = await tx.select().from(copies).where(eq(copies.id, request.copyId));
+    const [member] = await tx
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, request.userId));
     const memberName = member?.name ?? member?.email ?? "";
+    if (!loan || loan.returnedAt || copy?.status === "lost") {
+      await closeReturnRequestForLoan(tx, {
+        loanId: request.loanId,
+        status: "expired",
+        actorId: input.actorId,
+        reason: copy?.status === "lost" ? "lost" : "loan_closed",
+      });
+      return { ok: false as const, key: "errors.returnRequestExpired" as const };
+    }
 
-    const [confirmed] = await tx
-      .update(returnRequests)
-      .set({ status: "confirmed", closedById: input.actorId, closedAt: now })
-      .where(and(eq(returnRequests.id, request.id), eq(returnRequests.status, "pending")))
-      .returning();
-    if (!confirmed) throw new LibraryError("errors.returnRequestNotPending");
+    const [user] = await tx.select().from(users).where(eq(users.id, loan.userId));
+    if (!user || !copy) return { ok: false as const, key: "errors.loanNotFound" as const };
+    const lib = await getLibrarySettings(tx);
+    if (!lib) throw new LibraryError("errors.libraryNotFound");
 
-    await tx.insert(activity).values({
+    await applyReturn(tx, { ...loan, user, copy }, lib, { actorId: input.actorId, title: book.title });
+    const closed = await closeReturnRequestForLoan(tx, {
+      loanId: request.loanId,
+      status: "confirmed",
+      actorId: input.actorId,
+      reason: null,
+    });
+    if (!closed) return { ok: false as const, key: "errors.returnRequestNotPending" as const };
+    const [updated] = await tx.select().from(returnRequests).where(eq(returnRequests.id, request.id));
+    return { ok: true as const, request: updated, title: book.title, barcode: copy.barcode, memberName };
+  });
+  if (!outcome.ok) throw new LibraryError(outcome.key);
+  return { request: outcome.request, title: outcome.title, barcode: outcome.barcode, memberName: outcome.memberName };
+}
+
+/**
+ * Close a pending return request for a loan inside the caller's transaction.
+ * Used by staff returns (confirmed), lost marking and confirm races (expired).
+ */
+export async function closeReturnRequestForLoan(
+  db: Executor,
+  input: {
+    loanId: string;
+    status: "confirmed" | "expired";
+    actorId: string | null;
+    reason: "loan_closed" | "lost" | null;
+  },
+): Promise<boolean> {
+  const [request] = await db
+    .select()
+    .from(returnRequests)
+    .where(and(eq(returnRequests.loanId, input.loanId), eq(returnRequests.status, "pending")))
+    .for("update");
+  if (!request) return false;
+
+  const [book] = await db.select({ title: books.title }).from(books).where(eq(books.id, request.bookId));
+  const [copy] = await db.select({ barcode: copies.barcode }).from(copies).where(eq(copies.id, request.copyId));
+  const [member] = await db
+    .select({ name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.id, request.userId));
+  const [actor] = input.actorId
+    ? await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.actorId))
+    : [];
+  const memberName = member?.name ?? member?.email ?? "";
+  const actorName = actor?.name ?? actor?.email ?? "";
+  const title = book?.title ?? "";
+  const now = new Date();
+
+  const [closed] = await db
+    .update(returnRequests)
+    .set({
+      status: input.status,
+      closedById: input.actorId,
+      closedAt: now,
+      closeReason: input.status === "confirmed" ? null : input.reason,
+    })
+    .where(and(eq(returnRequests.id, request.id), eq(returnRequests.status, "pending")))
+    .returning({ id: returnRequests.id });
+  if (!closed) return false;
+
+  if (input.status === "confirmed") {
+    await db.insert(activity).values({
       actorId: input.actorId,
       action: "loan.return.confirmed",
       bookId: request.bookId,
@@ -207,21 +285,38 @@ export async function confirmReturnRequest(
       ...activityText("loan.return.confirmed", {
         member: actorName,
         borrower: memberName,
-        title: book.title,
+        title,
         barcode: copy?.barcode ?? "",
       }),
     });
-    await notify(tx, {
+    await notify(db, {
       userId: request.userId,
       kind: "return_confirmed",
-      title: stored("notify.returnConfirmed.title", { title: book.title }),
-      body: stored("notify.returnConfirmed.body", { title: book.title }),
+      title: stored("notify.returnConfirmed.title", { title }),
+      body: stored("notify.returnConfirmed.body", { title }),
       href: "/loans?view=mine",
       createdAt: now,
       dedupeKey: `return_request:${request.id}:confirmed`,
     });
-    return { request: confirmed, title: book.title, barcode: copy?.barcode ?? "", memberName };
-  });
+  } else {
+    await db.insert(activity).values({
+      actorId: input.actorId,
+      action: "loan.return.expired",
+      bookId: request.bookId,
+      subjectUserId: request.userId,
+      ...activityText("loan.return.expired", { member: memberName, title }),
+    });
+    await notify(db, {
+      userId: request.userId,
+      kind: "return_expired",
+      title: stored("notify.returnExpired.title", { title }),
+      body: stored("notify.returnExpired.body", { title }),
+      href: "/loans?view=mine",
+      createdAt: now,
+      dedupeKey: `return_request:${request.id}:expired`,
+    });
+  }
+  return true;
 }
 
 async function closeExpiredReturnRequest(

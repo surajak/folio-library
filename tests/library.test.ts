@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { borrowRequests, copies, holds, libraries, notifications, reviews } from "@/lib/db/schema";
+import { borrowRequests, copies, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
 import {
   addCopies,
   addFine,
@@ -20,6 +20,7 @@ import {
   updateCopy,
 } from "@/lib/library";
 import { createBorrowRequest } from "@/lib/borrow-requests";
+import { createReturnRequest } from "@/lib/return-requests";
 import { generateReminders } from "@/lib/reminders";
 import { DAY, makeBook, makeHold, makeLibrary, makeLoan, makeUser, openLoans, resetDb } from "./helpers/db";
 import type { DB } from "@/lib/db/client";
@@ -257,6 +258,37 @@ describe("returning and fines", () => {
 
     await expect(returnLoan({ loanId: loan.id, actorId: other.id, isStaff: false })).rejects.toThrow(/your own books/);
     await expect(returnLoan({ loanId: loan.id, actorId: librarian.id, isStaff: true })).resolves.toBeTruthy();
+  });
+
+  it("returnLoan closes a pending return request as confirmed", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    await returnLoan({ loanId: loan.id, actorId: librarian.id, isStaff: true });
+
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "confirmed",
+      closedById: librarian.id,
+    });
+    expect((await db.query.loans.findFirst({ where: eq(loans.id, loan.id) }))?.returnedAt).toBeInstanceOf(Date);
+    await expect(returnLoan({ loanId: loan.id, actorId: librarian.id, isStaff: true })).rejects.toThrow(/already returned/);
+  });
+
+  it("checkInByBarcode closes a pending return request as confirmed", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    const copy = await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) });
+
+    await checkInByBarcode({ barcode: copy!.barcode, actorId: librarian.id });
+
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "confirmed",
+      closedById: librarian.id,
+    });
   });
 
   it("settles a fine only once", async () => {
