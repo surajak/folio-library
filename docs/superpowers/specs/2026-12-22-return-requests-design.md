@@ -199,9 +199,9 @@ The member cannot mark a book lost from the UI; staff do it at the desk.
 - Loans page, member view: a `Your return requests` list with status badges,
   countdown for pending, withdraw button. Existing loans and holds sections stay.
 - Loans page, desk view: `Pending return requests` queue above the loans table,
-  each row with title, member, barcode, expiry countdown, `Confirm return`
-  (with the existing condition input) and `Withdraw`. The barcode check-in panel
-  stays as it is.
+  each row with title, member, barcode, expiry countdown, `Confirm return` and
+  `Withdraw`. Condition capture stays on the existing barcode check-in control.
+  The barcode check-in panel stays as it is.
 - Copy: new keys in `en`, `fr`, `es`, `it` in the same commits as the code.
 
 ## Files
