@@ -62,9 +62,9 @@ describe("sign-in onboarding", () => {
     await completeSignIn(db, { email: invitee.email, userId: userId!, emailVerified: true });
     expect(await resolveSignInUser(db, { email: invitee.email })).toBe(invitee.id);
 
-    const [claimedUser] = await db.select({ role: users.role }).from(users).where(eq(users.id, invitee.id));
+    const [claimedUser] = await db.select({ role: users.role, name: users.name }).from(users).where(eq(users.id, invitee.id));
     const [claimedInvite] = await db.select().from(invitations).where(eq(invitations.id, invite.id));
-    expect(claimedUser).toEqual({ role: "librarian" });
+    expect(claimedUser).toEqual({ role: "librarian", name: "Invitee" });
     expect(claimedInvite).toMatchObject({ status: "claimed", claimedBy: invitee.id });
   }, TIMEOUT);
 });

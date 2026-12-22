@@ -1,5 +1,5 @@
 // Deliberately not marked "server-only": the test suite imports this directly.
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { invitations, users } from "@/lib/db/schema";
 import { normalizeEmail } from "@/lib/invitations";
@@ -27,9 +27,29 @@ export async function resolveSignInUser(
         .from(invitations)
         .where(and(eq(invitations.email, email), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
         .limit(1);
-  const [existing] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.email, email)).limit(1);
+  const [existing] = await db
+    .select({ id: users.id, role: users.role, name: users.name, image: users.image })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
   if (existing) {
-    if (isBootstrapEligible || activeInvitation || existing.role !== null) return existing.id;
+    if (isBootstrapEligible || activeInvitation || existing.role !== null) {
+      // An invitation creates the row before the first sign-in, so fill the profile the
+      // Google account provides. Null guards keep an existing name or image intact.
+      if (existing.name === null && input.name) {
+        await db
+          .update(users)
+          .set({ name: input.name })
+          .where(and(eq(users.id, existing.id), isNull(users.name)));
+      }
+      if (existing.image === null && input.image) {
+        await db
+          .update(users)
+          .set({ image: input.image })
+          .where(and(eq(users.id, existing.id), isNull(users.image)));
+      }
+      return existing.id;
+    }
     return null;
   }
   if (!isBootstrapEligible && !activeInvitation) return null;

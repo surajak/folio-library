@@ -55,6 +55,43 @@ describe("resolveSignInUser", () => {
       isDemo: false,
     });
   }, TIMEOUT);
+  it("fills the verified Google name and image on an invited row created before sign-in", async () => {
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
+    const [invitee] = await db.insert(users).values({ email: "invited@example.com" }).returning();
+    await createInvitation(db, { email: invitee.email, role: "member", createdBy: admin.id });
+
+    const userId = await resolveSignInUser(db, {
+      email: "Invited@Example.com",
+      name: "Invited Reader",
+      image: "https://example.com/invited.png",
+    });
+
+    expect(userId).toBe(invitee.id);
+    const [row] = await db.select().from(users).where(eq(users.id, invitee.id));
+    expect(row).toMatchObject({
+      name: "Invited Reader",
+      image: "https://example.com/invited.png",
+      role: null,
+    });
+  }, TIMEOUT);
+  it("never overwrites an existing name or image", async () => {
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const user = await makeUser(db, "member", "Kept Name");
+    await db.update(users).set({ image: "https://example.com/kept.png" }).where(eq(users.id, user.id));
+
+    const userId = await resolveSignInUser(db, {
+      email: user.email,
+      name: "Different Name",
+      image: "https://example.com/different.png",
+    });
+
+    expect(userId).toBe(user.id);
+    const [row] = await db.select().from(users).where(eq(users.id, user.id));
+    expect(row).toMatchObject({ name: "Kept Name", image: "https://example.com/kept.png" });
+  }, TIMEOUT);
   it("returns the same id for a second bootstrap-eligible call without adding a row", async () => {
     const db = await createTestDb();
     vi.stubEnv("INITIAL_ADMIN_EMAIL", "same@example.com");

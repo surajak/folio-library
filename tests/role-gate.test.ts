@@ -50,4 +50,17 @@ describe("role gate", () => {
 
     expect(current?.role).toBe("librarian" satisfies Role);
   });
+
+  it("shows the stored name, falling back to the email only when the name is missing", async () => {
+    await makeLibrary(db);
+    const [named] = await db.insert(users).values({ email: "named@test.local", name: "Real Name", role: "member" }).returning();
+    const [nameless] = await db.insert(users).values({ email: "nameless@test.local", name: null, role: "member" }).returning();
+
+    mocks.auth.mockResolvedValue({ user: { id: named.id } });
+    const { getCurrentUser } = await import("@/lib/session");
+    expect((await getCurrentUser())?.name).toBe("Real Name");
+
+    mocks.auth.mockResolvedValue({ user: { id: nameless.id } });
+    expect((await getCurrentUser())?.name).toBe("nameless@test.local");
+  });
 });
