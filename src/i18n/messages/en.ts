@@ -763,7 +763,7 @@ export const en = {
     fromMember: "{message} (from {member})",
     renewed: "Renewed “{title}”. New due date: {date}.",
     markedLost: "Copy {barcode} marked lost.",
-    markedLostFee: "Copy {barcode} marked lost; {amount} replacement fee charged.",
+    markedLostFee: "Copy {barcode} marked lost; {amount} in overdue and lost-item fees charged.",
     joinedWaitlist: "You're #{position} on the waitlist for “{title}”. We'll hold a copy for you when it's back.",
     leftWaitlist: "Left the waitlist for “{title}”.",
     finePaid: "{amount} payment recorded for {member}.",

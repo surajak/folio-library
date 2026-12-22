@@ -782,7 +782,7 @@ export const es: Messages = {
     fromMember: "{message} (de {member})",
     renewed: "«{title}» renovado. Nuevo vencimiento: {date}.",
     markedLost: "Ejemplar {barcode} marcado como perdido.",
-    markedLostFee: "Ejemplar {barcode} marcado como perdido; se cobró una tarifa de reposición de {amount}.",
+    markedLostFee: "Ejemplar {barcode} marcado como perdido; se cobraron {amount} en tarifas de retraso y reposición.",
     joinedWaitlist: "Eres el n.º {position} en la lista de espera de «{title}». Te guardaremos un ejemplar cuando vuelva.",
     leftWaitlist: "Has salido de la lista de espera de «{title}».",
     finePaid: "Pago de {amount} registrado para {member}.",

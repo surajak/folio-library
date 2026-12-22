@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { borrowRequests, copies, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
+import { borrowRequests, copies, fines, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
 import {
   addCopies,
   addFine,
@@ -345,11 +345,84 @@ describe("copies", () => {
     const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
 
     expect(res.feeCents).toBe(lib.lostItemFeeCents);
+    expect(res.overdueCents).toBe(0);
     expect((await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) }))?.status).toBe("lost");
     expect(await openLoans(db, book.id)).toHaveLength(0);
     expect(await getBalance(db, member.id)).toBe(lib.lostItemFeeCents);
     // One copy left in circulation.
     expect((await getBook(book.id))?.book.totalCopies).toBe(1);
+  });
+
+  it("marking a lost loan charges overdue fine plus lost-item fee and closes a pending return request", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, member.id, -5);
+    const copy = await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) });
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    const overdue = 5 * lib.finePerDayCents;
+
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
+
+    const memberFines = await db.select().from(fines).where(eq(fines.userId, member.id));
+    expect(memberFines).toHaveLength(2);
+    expect(memberFines.find((f) => f.reason === "overdue")).toMatchObject({ amountCents: overdue, loanId: loan.id });
+    expect(memberFines.find((f) => f.reason === "lost")).toMatchObject({
+      amountCents: lib.lostItemFeeCents,
+      note: copy!.barcode,
+      loanId: loan.id,
+    });
+    expect(res).toMatchObject({
+      feeCents: overdue + lib.lostItemFeeCents,
+      overdueCents: overdue,
+      currency: lib.currency,
+    });
+    expect(await getBalance(db, member.id)).toBe(overdue + lib.lostItemFeeCents);
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "lost",
+    });
+    expect((await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) }))?.status).toBe("lost");
+    expect((await db.query.loans.findFirst({ where: eq(loans.id, loan.id) }))?.returnedAt).toBeInstanceOf(Date);
+  });
+
+  it("marking a lost loan on time charges only the lost-item fee", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, member.id, 3);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
+
+    const memberFines = await db.select().from(fines).where(eq(fines.userId, member.id));
+    expect(memberFines).toMatchObject([{ reason: "lost", amountCents: lib.lostItemFeeCents }]);
+    expect(res).toMatchObject({ feeCents: lib.lostItemFeeCents, overdueCents: 0 });
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "lost",
+    });
+  });
+
+  it("marking a lost loan with fines off charges nothing and still closes the request", async () => {
+    await db
+      .update(libraries)
+      .set({ finePerDayCents: 0, lostItemFeeCents: 0 })
+      .where(eq(libraries.id, lib.id));
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, member.id, -5);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
+
+    expect(await db.select().from(fines)).toHaveLength(0);
+    expect(res).toMatchObject({ feeCents: 0, overdueCents: 0 });
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "lost",
+    });
   });
 });
 

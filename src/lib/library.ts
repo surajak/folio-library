@@ -641,38 +641,59 @@ export async function renewLoan({ loanId, actorId, isStaff }: { loanId: string; 
   return { dueAt, title: loan.book.title };
 }
 
-/** Closes a loan whose copy never came back: the copy is marked lost and a fee is charged. */
+/** Closes a loan whose copy never came back: the copy is marked lost and overdue plus lost fees are charged. */
 export async function markLoanLost({ loanId, actorId }: { loanId: string; actorId: string }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const loan = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
+    const initial = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
+    if (!initial) throw new LibraryError("errors.loanNotFound");
+    const book = await lockBook(tx, initial.bookId);
+    const [loan] = await tx.select().from(loans).where(eq(loans.id, loanId)).for("update");
     if (!loan || loan.returnedAt) throw new LibraryError("errors.loanNotFound");
-    const book = await lockBook(tx, loan.bookId);
     const lib = await requireLibrarySettings(tx);
-    await tx.update(loans).set({ returnedAt: new Date() }).where(eq(loans.id, loanId));
+
+    const now = new Date();
+    await tx.update(loans).set({ returnedAt: now }).where(eq(loans.id, loanId));
     await tx.update(copies).set({ status: "lost" }).where(eq(copies.id, loan.copyId));
-    const fine = await chargeFine(tx, lib, {
+
+    const overdueCents = overdueFineCents(lib, loan.dueAt, now);
+    const overdueFine = await chargeFine(tx, lib, {
+      userId: loan.userId,
+      loanId,
+      amountCents: overdueCents,
+      reason: "overdue",
+      about: stored("notify.fine.aboutLate", { title: book.title }),
+    });
+    const lostFine = await chargeFine(tx, lib, {
       userId: loan.userId,
       loanId,
       amountCents: lib.lostItemFeeCents,
       reason: "lost",
-      note: loan.copy.barcode,
-      about: stored("notify.fine.aboutLost", { title: book.title, barcode: loan.copy.barcode }),
+      note: initial.copy.barcode,
+      about: stored("notify.fine.aboutLost", { title: book.title, barcode: initial.copy.barcode }),
     });
+    const feeCents = (overdueFine?.amountCents ?? 0) + (lostFine?.amountCents ?? 0);
+
     await tx.insert(activity).values({
       actorId,
       action: "copy.lost",
       bookId: loan.bookId,
       subjectUserId: loan.userId,
-      ...activityText(fine ? "activity.lostFee" : "activity.lost", {
-        member: loan.user.name ?? loan.user.email,
+      ...activityText(feeCents > 0 ? "activity.lostFee" : "activity.lost", {
+        member: initial.user.name ?? initial.user.email,
         title: book.title,
-        barcode: loan.copy.barcode,
-        amount: fine ? money(fine.amountCents, lib) : null,
+        barcode: initial.copy.barcode,
+        amount: feeCents > 0 ? money(feeCents, lib) : null,
       }),
     });
     await closeReturnRequestForLoan(tx, { loanId, status: "expired", actorId, reason: "lost" });
-    return { title: book.title, barcode: loan.copy.barcode, feeCents: fine?.amountCents ?? 0, currency: lib.currency };
+    return {
+      title: book.title,
+      barcode: initial.copy.barcode,
+      feeCents,
+      overdueCents,
+      currency: lib.currency,
+    };
   });
 }
 

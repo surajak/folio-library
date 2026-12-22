@@ -782,7 +782,7 @@ export const it: Messages = {
     fromMember: "{message} (da {member})",
     renewed: "«{title}» rinnovato. Nuova scadenza: {date}.",
     markedLost: "Copia {barcode} segnata come persa.",
-    markedLostFee: "Copia {barcode} segnata come persa; addebitato un costo di sostituzione di {amount}.",
+    markedLostFee: "Copia {barcode} segnata come persa; addebitati {amount} di costi di ritardo e sostituzione.",
     joinedWaitlist: "Sei il n. {position} nella lista d'attesa di «{title}». Ti terremo da parte una copia quando rientra.",
     leftWaitlist: "Sei uscito dalla lista d'attesa di «{title}».",
     finePaid: "Pagamento di {amount} registrato per {member}.",
