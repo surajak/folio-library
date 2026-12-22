@@ -427,29 +427,40 @@ export async function borrowBook({
         ),
       )
       .orderBy(asc(copies.barcode));
+    // Live pending borrowing requests claim a specific copy. Keep other members' claims out of
+    // the choices so a staff issue cannot take a copy another member is waiting for, while
+    // honouring the target member's own claim first.
+    const now = new Date();
+    const pending = await tx
+      .select({ id: borrowRequests.id, userId: borrowRequests.userId, copyId: borrowRequests.copyId })
+      .from(borrowRequests)
+      .where(
+        and(
+          eq(borrowRequests.bookId, bookId),
+          eq(borrowRequests.status, "pending"),
+          sql`${borrowRequests.expiresAt} > ${now}`,
+        ),
+      );
+    const pendingRequest = pending.find((r) => r.userId === userId);
+    const claimedByOthers = new Set(pending.filter((r) => r.userId !== userId).map((r) => r.copyId));
+    const selectable = free.filter((c) => !claimedByOthers.has(c.id));
+
     const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, bookId), eq(holds.status, "ready")) });
     const myReady = readyHolds.find((h) => h.userId === userId);
     const reservedForOthers = readyHolds.length - (myReady ? 1 : 0);
-    if (free.length - reservedForOthers <= 0) {
+    if (selectable.length - reservedForOthers <= 0) {
       throw new LibraryError(
-        reservedForOthers > 0 && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies",
+        (reservedForOthers > 0 || claimedByOthers.size > 0) && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies",
       );
     }
-    // A live borrowing request on this book claims a specific copy; honour it so the loan and
-    // the request point at the same physical item.
-    const [pendingRequest] = await tx
-      .select({ id: borrowRequests.id, copyId: borrowRequests.copyId })
-      .from(borrowRequests)
-      .where(and(eq(borrowRequests.bookId, bookId), eq(borrowRequests.userId, userId), eq(borrowRequests.status, "pending"), sql`${borrowRequests.expiresAt} > ${new Date()}`))
-      .limit(1);
-    let copy = free[0];
+    let copy = selectable[0];
     if (pendingRequest) {
-      const claimed = free.find((c) => c.id === pendingRequest.copyId);
+      const claimed = selectable.find((c) => c.id === pendingRequest.copyId);
       if (claimed) copy = claimed;
     }
     if (barcode) {
       const wanted = barcode.trim().toUpperCase();
-      const match = free.find((c) => c.barcode.toUpperCase() === wanted);
+      const match = selectable.find((c) => c.barcode.toUpperCase() === wanted);
       if (!match) throw new LibraryError("errors.copyUnavailable", { barcode: wanted });
       copy = match;
     }
@@ -461,7 +472,6 @@ export async function borrowBook({
       .set({ status: "fulfilled" })
       .where(and(eq(holds.bookId, bookId), eq(holds.userId, userId), eq(holds.status, "waiting")));
 
-    const now = new Date();
     const [loan] = await tx
       .insert(loans)
       .values({

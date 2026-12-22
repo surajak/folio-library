@@ -724,6 +724,92 @@ describe("demo seed", () => {
   });
 });
 
+describe("staff checkout without a request", () => {
+  it("staff can check out a free copy to a member with no request", async () => {
+    const member = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "No Request Checkout");
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan).toMatchObject({ bookId: book.id, userId: member.id, issuedById: staff.id });
+    expect(res.loan.dueAt.getTime() - res.loan.borrowedAt.getTime()).toBe(lib.loanDays * DAY);
+    expect(await db.select().from(borrowRequests)).toHaveLength(0);
+  });
+
+  it("staff can check out a book to a member with a ready hold for that member", async () => {
+    const member = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Ready Hold Checkout");
+    const [hold] = await db
+      .insert(holds)
+      .values({
+        bookId: book.id,
+        userId: member.id,
+        status: "ready",
+        readyAt: new Date(),
+        expiresAt: new Date(Date.now() + DAY),
+      })
+      .returning();
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan).toMatchObject({ userId: member.id, issuedById: staff.id });
+    expect((await db.query.holds.findFirst({ where: eq(holds.id, hold.id) }))?.status).toBe("fulfilled");
+  });
+
+  it("staff checkout refuses when all copies are claimed by another member's pending request", async () => {
+    const member = await makeUser(db, "member");
+    const other = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Claimed By Other Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: other.id });
+
+    await expect(borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id })).rejects.toMatchObject({
+      key: "errors.reservedForOthers",
+    });
+    expect(await db.select().from(loans)).toHaveLength(0);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("staff checkout skips the copy claimed by another member's pending request", async () => {
+    const member = await makeUser(db, "member");
+    const other = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2, "Two Copy Claim Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: other.id });
+    const copiesInBook = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const unclaimed = copiesInBook.find((c) => c.id !== request.copyId)!;
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan.copyId).toBe(unclaimed.id);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("staff checkout refuses when all copies are free but reserved for another member's ready hold", async () => {
+    const member = await makeUser(db, "member");
+    const other = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Other Hold Book");
+    await db.insert(holds).values({
+      bookId: book.id,
+      userId: other.id,
+      status: "ready",
+      readyAt: new Date(),
+      expiresAt: new Date(Date.now() + DAY),
+    });
+
+    await expect(borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id })).rejects.toMatchObject({
+      key: "errors.reservedForOthers",
+    });
+  });
+});
+
 describe("borrowing requests close on borrow", () => {
   it("self-borrow of a claimed copy fulfils the request and uses the claimed copy", async () => {
     const member = await makeUser(db, "member");
