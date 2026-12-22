@@ -52,6 +52,10 @@ Short notes on the choices behind Folio, what they cost, and what I'd do next. T
 
 A member's "Borrow for X days" no longer issues a loan. It creates a borrowing request that reserves one specific copy for 30 minutes and waits for a staff member. A loan exists only when staff check the request out, or when the member actually borrows the claimed copy; a direct staff issue closes a pending request on the same book. Requests expire on their own after 30 minutes, enforced lazily on every read and swept by the daily cron, so a lapsed request can never be checked out even if the scheduler is late. Taking the last copy cancels the rest of the line with reason `copy_unavailable`. Pending claims subtract from both reported availability and hold promotion, so a request can neither starve nor jump the waitlist. The lifecycle lives in the `borrow_requests` table and `src/lib/borrow-requests.ts`; the migration is additive and existing loans, holds and fines are untouched.
 
+## Return requests
+
+Returns use the same staff-confirmation handshake as borrowing. A member with an active loan can request a return for 30 minutes; the request is a signal only, reserves nothing, and changes no loan, fine, copy or hold state. Staff confirm the return from the desk queue or check the book in directly by barcode, with or without a request; any pending return request for that loan closes in the same transaction. Members can no longer self-return, though they may withdraw their own pending request. Overdue fines are computed at confirmation time, not at request time. Marking a loan lost charges two fines at that moment: the overdue fine accrued so far plus the lost-item fee. The lifecycle lives in the `return_requests` table and `src/lib/return-requests.ts`; the additive migration mirrors borrowing requests.
+
 ## What I'd do next
 
 - **Online payments** (e.g. Stripe Checkout) so members can pay fines themselves; today staff record payments at the desk.

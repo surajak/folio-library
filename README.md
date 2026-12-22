@@ -22,7 +22,7 @@ Pick a demo account on the login page (one click, no password). The data resets 
 
 **Core**
 - **Book management:** add, edit and delete books with title, author, ISBN, genre, tags, year, publisher, pages, language, description, cover and shelf. Each book has barcoded copies with a condition and status. CSV import and export. Typing or scanning an ISBN fills in the details from Open Library.
-- **Check-in / check-out:** members borrow and return their own books; librarians lend to any member and check books in at the desk by scanning or typing a barcode. Due dates, renewals, waitlists with reserved copies, and automatic late fees.
+- **Check-in / check-out:** members borrow books and request returns; librarians lend to any member and check books in at the desk by scanning or typing a barcode, with or without a return request. Due dates, renewals, waitlists with reserved copies, and automatic late fees.
   *The brief uses "checked in" for borrowed and "checked out" for returned, the reverse of library usage, so the app avoids the terms with plain **Borrow / Return** buttons.*
 - **Search:** instant search across title, author, ISBN, genre, tags, publisher and copy barcodes, with filters and sorting.
 
@@ -34,7 +34,11 @@ Pick a demo account on the login page (one click, no password). The data resets 
 
 ## Borrowing workflow
 
-Members request, staff issue. A member clicks "Borrow for X days" on an available book and a borrowing request is created that holds one copy for 30 minutes; nothing is loaned yet. Staff see pending requests on the Loans desk and either check the book out — which creates the loan dated from that moment — or withdraw the request. A request staff never touch expires on its own after 30 minutes, and taking the last copy cancels anyone still waiting behind it. Members can withdraw their own request at any time while it is pending.
+Members request, staff issue. A member clicks "Borrow for X days" on an available book and a borrowing request is created that holds one copy for 30 minutes; nothing is loaned yet. Staff see pending requests on the Loans desk and either check the book out - which creates the loan dated from that moment - or withdraw the request. A request staff never touch expires on its own after 30 minutes, taking the last copy cancels anyone still waiting behind it, and members can withdraw their own request at any time while it is pending.
+
+## Returning a book
+
+A member with an active loan clicks "Request return" on the book page or Loans page and brings the book to the desk within 30 minutes; the request reserves nothing and changes no loan or fine. Staff confirm the return from the Pending return requests queue on the Loans desk, or check the book in directly by scanning it, with or without a member request. Members can withdraw their pending request but cannot close a loan themselves. Overdue fines are calculated when staff confirm the return, and marking a loan lost charges both the overdue fine accrued so far and the lost-item fee.
 
 ## Run it locally
 
