@@ -11,7 +11,7 @@ import { BookCover } from "@/components/book-cover";
 import { AvailabilityBadge, Stars } from "@/components/books/bits";
 import { BookGrid } from "@/components/books/book-views";
 import { getDb } from "@/lib/db/client";
-import { borrowRequests, users } from "@/lib/db/schema";
+import { borrowRequests, returnRequests, users } from "@/lib/db/schema";
 import { getBook, getSimilarBooks } from "@/lib/library";
 import { can } from "@/lib/permissions";
 import { getCurrentUser, requireUser } from "@/lib/session";
@@ -44,18 +44,36 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const myHold = myHoldIndex >= 0 ? queue[myHoldIndex] : undefined;
   const waitingAhead = myHold ? queue.slice(0, myHoldIndex).filter((h) => h.status === "waiting").length : 0;
   const myReview = reviews.find((r) => r.userId === user.id);
-  const [myRequest] = await (await getDb())
-    .select({ id: borrowRequests.id, expiresAt: borrowRequests.expiresAt })
-    .from(borrowRequests)
-    .where(
-      and(
-        eq(borrowRequests.bookId, id),
-        eq(borrowRequests.userId, user.id),
-        eq(borrowRequests.status, "pending"),
-        gt(borrowRequests.expiresAt, new Date()),
-      ),
-    )
-    .limit(1);
+  const [myRequest, myReturnRequest] = await Promise.all([
+    (await getDb())
+      .select({ id: borrowRequests.id, expiresAt: borrowRequests.expiresAt })
+      .from(borrowRequests)
+      .where(
+        and(
+          eq(borrowRequests.bookId, id),
+          eq(borrowRequests.userId, user.id),
+          eq(borrowRequests.status, "pending"),
+          gt(borrowRequests.expiresAt, new Date()),
+        ),
+      )
+      .limit(1)
+      .then((rows) => rows[0]),
+    (myLoan
+      ? (await getDb())
+          .select({ id: returnRequests.id, expiresAt: returnRequests.expiresAt })
+          .from(returnRequests)
+          .where(
+            and(
+              eq(returnRequests.loanId, myLoan.id),
+              eq(returnRequests.userId, user.id),
+              eq(returnRequests.status, "pending"),
+              gt(returnRequests.expiresAt, new Date()),
+            ),
+          )
+          .limit(1)
+          .then((rows) => rows[0])
+      : Promise.resolve(undefined)),
+  ]);
 
   const [similar, members] = await Promise.all([
     getSimilarBooks(book),
@@ -122,6 +140,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 myLoan={myLoan ? { id: myLoan.id, dueAt: myLoan.dueAt.toISOString(), renewals: myLoan.renewals } : null}
                 myHold={myHold ? { id: myHold.id, status: myHold.status, expiresAt: myHold.expiresAt?.toISOString() ?? null, position: waitingAhead + 1 } : null}
                 myRequest={myRequest ? { id: myRequest.id, expiresAt: myRequest.expiresAt.toISOString() } : null}
+                myReturnRequest={myReturnRequest ? { id: myReturnRequest.id, expiresAt: myReturnRequest.expiresAt.toISOString() } : null}
                 staff={staff}
                 members={members.map((m) => ({ id: m.id, name: m.name ?? m.email, email: m.email }))}
                 freeCopies={copies.filter((c) => c.status === "active" && !c.loan).map((c) => c.barcode)}

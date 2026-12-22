@@ -13,11 +13,14 @@ import { fines, holds, loans } from "@/lib/db/schema";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { BorrowReservedButton, CancelHoldButton, CheckInButton, MarkLostButton, RenewButton } from "../books/[id]/book-actions";
+import { BorrowReservedButton, CancelHoldButton, CheckInButton, MarkLostButton, RenewButton, ReturnRequestControl } from "../books/[id]/book-actions";
 import { DeskCheckIn } from "./desk-check-in";
 import { PendingRequests } from "./pending-requests";
 import { MyRequests } from "./my-requests";
+import { PendingReturnRequests } from "./pending-return-requests";
+import { MyReturnRequests } from "./my-return-requests";
 import { listMemberRequests, listPendingRequests } from "@/lib/borrow-requests";
+import { listMemberReturnRequests, listPendingReturnRequests } from "@/lib/return-requests";
 import { getI18n } from "@/i18n/server";
 import type { Translator } from "@/i18n";
 
@@ -52,7 +55,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   const i18n = await getI18n();
   const { t, rich, money, date } = i18n;
 
-  const [myLoans, myHolds, myHistory, myFines, myRequests] = await Promise.all([
+  const [myLoans, myHolds, myHistory, myFines, myRequests, myReturnRequests] = await Promise.all([
     db.query.loans.findMany({
       where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)),
       with: { book: true, copy: { columns: { barcode: true } } },
@@ -76,7 +79,14 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
       limit: 10,
     }),
     listMemberRequests(db, user.id),
+    listMemberReturnRequests(db, user.id),
   ]);
+
+  const pendingReturnByLoan = new Map(
+    myReturnRequests
+      .filter((r) => r.status === "pending")
+      .map((r) => [r.loanId, { id: r.id, expiresAt: r.expiresAt.toISOString() }]),
+  );
 
   const tabs = staff && (
     <div className="flex rounded-lg border bg-card p-1 text-sm">
@@ -96,7 +106,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   );
 
   if (view === "desk") {
-    const [active, queue, pendingRequests] = await Promise.all([
+    const [active, queue, pendingRequests, pendingReturnRequests] = await Promise.all([
       db.query.loans.findMany({
         where: and(isNull(loans.returnedAt), overdueOnly ? lt(loans.dueAt, new Date()) : undefined),
         with: { book: true, user: true, copy: { columns: { barcode: true } } },
@@ -108,12 +118,18 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
         orderBy: asc(holds.createdAt),
       }),
       listPendingRequests(db),
+      listPendingReturnRequests(db),
     ]);
     const overdueCount = active.filter((l) => l.dueAt < new Date()).length;
 
     return (
       <>
         <PageHeader title={t("nav.loans")} description={t("loansPage.deskDescription", { library: lib.name })} actions={tabs} />
+        {pendingReturnRequests.length > 0 && (
+          <div className="mb-4">
+            <PendingReturnRequests requests={pendingReturnRequests} />
+          </div>
+        )}
         <DeskCheckIn example={active[0]?.copy.barcode} />
         <div className="mb-4">
           <PendingRequests requests={pendingRequests} />
@@ -262,7 +278,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                         <DueLabel dueAt={l.dueAt} i18n={i18n} />
                         <div className="flex gap-1">
                           <RenewButton loanId={l.id} disabled={l.renewals >= lib.maxRenewals} />
-                          <CheckInButton loanId={l.id} label={t("bookActions.return")} />
+                          <ReturnRequestControl loanId={l.id} request={pendingReturnByLoan.get(l.id) ?? null} />
                         </div>
                       </div>
                     </div>
@@ -274,8 +290,9 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
         )}
       </section>
 
-      <div className="mt-10">
+      <div className="mt-10 space-y-6">
         <MyRequests requests={myRequests} />
+        <MyReturnRequests requests={myReturnRequests} />
       </div>
 
       <section className="mt-10 space-y-4">

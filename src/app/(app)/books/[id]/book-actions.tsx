@@ -22,6 +22,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { deleteBook } from "@/lib/actions/books";
 import { borrowBook, cancelHold, joinWaitlist, markLost, renewBook, returnBook } from "@/lib/actions/loans";
 import { requestBook, withdrawBorrowRequestAction } from "@/lib/actions/borrow-requests";
+import { requestReturn, withdrawReturnRequestAction } from "@/lib/actions/return-requests";
 import type { ActionResult } from "@/lib/actions/result";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
@@ -52,6 +53,8 @@ type Props = {
   myHold: { id: string; status: string; expiresAt: string | null; position: number } | null;
   /** The member's live pending request on this book, if any. */
   myRequest: { id: string; expiresAt: string } | null;
+  /** The member's live pending return request for their active loan, if any. */
+  myReturnRequest: { id: string; expiresAt: string } | null;
   staff: boolean;
   members: { id: string; name: string; email: string }[];
   /** Barcodes of copies on the shelf, for lending a specific copy. */
@@ -60,7 +63,7 @@ type Props = {
   maxRenewals: number;
 };
 
-export function BookActions({ bookId, available, myLoan, myHold, myRequest, staff, members, freeCopies, loanDays, maxRenewals }: Props) {
+export function BookActions({ bookId, available, myLoan, myHold, myRequest, myReturnRequest, staff, members, freeCopies, loanDays, maxRenewals }: Props) {
   const { pending, which, run } = useAction();
   const { t, rich, date, relative } = useI18n();
 
@@ -68,18 +71,40 @@ export function BookActions({ bookId, available, myLoan, myHold, myRequest, staf
   if (myLoan) {
     const due = new Date(myLoan.dueAt);
     const overdue = due < new Date();
+    const returnControl = staff ? (
+      <Button disabled={pending} onClick={() => run("return", () => returnBook(myLoan.id))}>
+        <Spin show={pending && which === "return"}>
+          <BookCheck />
+        </Spin>
+        {t("bookActions.return")}
+      </Button>
+    ) : myReturnRequest ? (
+      <Button variant="outline" disabled={pending} onClick={() => run("withdrawReturn", () => withdrawReturnRequestAction(myReturnRequest.id))}>
+        <Spin show={pending && which === "withdrawReturn"}>
+          <X />
+        </Spin>
+        {t("bookActions.withdrawReturn")}
+      </Button>
+    ) : (
+      <Button disabled={pending} onClick={() => run("requestReturn", () => requestReturn(myLoan.id))}>
+        <Spin show={pending && which === "requestReturn"}>
+          <BookCheck />
+        </Spin>
+        {t("bookActions.requestReturn")}
+      </Button>
+    );
     primary = (
       <div className="space-y-3">
         <p className={cn("rounded-md px-3 py-2 text-sm", overdue ? "bg-destructive/10 text-destructive" : "bg-accent text-accent-foreground")}>
           {overdue ? t("bookActions.haveItOverdue", { when: relative(due) }) : t("bookActions.haveItUntil", { date: date(due, "weekday") })}
         </p>
+        {!staff && myReturnRequest && (
+          <p className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
+            {t("bookActions.returnPending", { when: relative(new Date(myReturnRequest.expiresAt)) })}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
-          <Button disabled={pending} onClick={() => run("return", () => returnBook(myLoan.id))}>
-            <Spin show={pending && which === "return"}>
-              <BookCheck />
-            </Spin>
-            {t("bookActions.return")}
-          </Button>
+          {returnControl}
           <Button variant="outline" disabled={pending || myLoan.renewals >= maxRenewals} onClick={() => run("renew", () => renewBook(myLoan.id))}>
             <Spin show={pending && which === "renew"}>
               <RefreshCw />
@@ -261,6 +286,41 @@ function LendDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Member return-request control for a loan row: request a return, or show the live pending state. */
+export function ReturnRequestControl({
+  loanId,
+  request,
+}: {
+  loanId: string;
+  request: { id: string; expiresAt: string } | null;
+}) {
+  const { pending, which, run } = useAction();
+  const { t, relative } = useI18n();
+  if (request) {
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <span className="text-xs text-muted-foreground">
+          {t("bookActions.returnPending", { when: relative(new Date(request.expiresAt)) })}
+        </span>
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => run("withdrawReturn", () => withdrawReturnRequestAction(request.id))}>
+          <Spin show={pending && which === "withdrawReturn"}>
+            <X />
+          </Spin>
+          {t("bookActions.withdrawReturn")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Button size="sm" variant="outline" disabled={pending} onClick={() => run("requestReturn", () => requestReturn(loanId))}>
+      <Spin show={pending && which === "requestReturn"}>
+        <BookCheck />
+      </Spin>
+      {t("bookActions.requestReturn")}
+    </Button>
   );
 }
 
