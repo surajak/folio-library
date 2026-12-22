@@ -814,6 +814,14 @@ export const it: Messages = {
       title: "La tua richiesta di restituzione per «{title}» è stata ritirata",
       body: "La richiesta di restituzione per «{title}» non è più attiva.",
     },
+    returnConfirmed: {
+      title: "La restituzione di «{title}» è stata confermata",
+      body: "Il libro «{title}» è tornato nella collezione.",
+    },
+    returnExpired: {
+      title: "La tua richiesta di restituzione per «{title}» è scaduta",
+      body: "La richiesta di restituzione per «{title}» non è più attiva.",
+    },
     requestExpired: {
       title: "La tua richiesta per «{title}» è scaduta",
       body: "La richiesta di prestito per «{title}» non è più attiva.",

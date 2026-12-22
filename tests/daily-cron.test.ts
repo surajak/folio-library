@@ -5,6 +5,8 @@ import { activity, borrowRequests, holds, notifications } from "@/lib/db/schema"
 import { resetDemoData } from "@/demo/reset";
 import { seedDemo } from "@/demo/seed";
 import { createBorrowRequest, listMemberRequests } from "@/lib/borrow-requests";
+import { createReturnRequest } from "@/lib/return-requests";
+import { returnRequests } from "@/lib/db/schema";
 import { DAY, createTestDb, makeBook, makeLibrary, makeLoan, makeUser } from "./helpers/db";
 
 vi.mock("@/lib/db/client", () => ({ getDb: vi.fn() }));
@@ -113,6 +115,33 @@ describe("daily cron route", () => {
 
     expect(listed).toMatchObject([{ id: request.id, status: "expired" }]);
     expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({ status: "pending" });
+  });
+
+  it("expires return requests in the daily job", async () => {
+    vi.stubEnv("FOLIO_MODE", "production");
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const member = await makeUser(db);
+    const book = await makeBook(db, 1, "Return request book");
+    const loan = await makeLoan(db, book.id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    await db.update(returnRequests).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(returnRequests.id, request.id));
+    vi.mocked(getDb).mockResolvedValue(db as never);
+
+    const { GET } = await import("@/app/api/cron/daily/route");
+    const response = await GET(
+      new Request("http://localhost/api/cron/daily", {
+        headers: { authorization: "Bearer cron-secret" },
+      }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.expiredReturnRequests).toBe(1);
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "time",
+    });
   });
 
   it("runs demo reset only when mode is demo", async () => {

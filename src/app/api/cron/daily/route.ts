@@ -7,6 +7,7 @@ import { resetDemoData } from "@/demo/reset";
 import { seedDemo } from "@/demo/seed";
 import { processHoldQueue } from "@/lib/library";
 import { cancelOrphanedRequests, expireLapsedRequests } from "@/lib/borrow-requests";
+import { cancelClosedLoanReturnRequests, expireLapsedReturnRequests } from "@/lib/return-requests";
 import { deliverPendingEmails, generateReminders, pruneNotifications } from "@/lib/reminders";
 
 export const maxDuration = 60;
@@ -42,6 +43,8 @@ export async function GET(req: Request) {
 
   result.expiredRequests = await expireLapsedRequests(db);
   result.cancelledRequests = await cancelOrphanedRequests(db);
+  result.expiredReturnRequests = await expireLapsedReturnRequests(db);
+  result.cancelledReturnRequests = await cancelClosedLoanReturnRequests(db);
 
   result.reminders = await generateReminders(db);
   result.emails = await deliverPendingEmails(db);

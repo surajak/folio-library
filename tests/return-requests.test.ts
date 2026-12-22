@@ -5,7 +5,10 @@ import { activity, copies, loans, notifications, returnRequests } from "@/lib/db
 import { createTestDb, makeBook, makeLibrary, makeLoan, makeUser, resetDb } from "./helpers/db";
 import {
   RETURN_REQUEST_TTL_MS,
+  cancelClosedLoanReturnRequests,
+  confirmReturnRequest,
   createReturnRequest,
+  expireLapsedReturnRequests,
   isReturnRequestLive,
   listMemberReturnRequests,
   listPendingReturnRequests,
@@ -183,5 +186,96 @@ describe("return requests", () => {
     await expect(
       withdrawReturnRequest(db, { requestId: request.id, actorId: librarian.id, isStaff: true }),
     ).rejects.toMatchObject({ key: "errors.returnRequestNotPending" });
+  }, TIMEOUT);
+
+  it("confirming marks a live pending request confirmed and records the actor", async () => {
+    const member = await makeUser(db, "member", "Asha Rao");
+    const librarian = await makeUser(db, "librarian", "Desk Staff");
+    const book = await makeBook(db, 1, "Confirmed Return");
+    const loan = await makeLoan(db, book.id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    const res = await confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id });
+
+    expect(res.request).toMatchObject({ id: request.id, status: "confirmed", closedById: librarian.id });
+    expect(res.request.closedAt).toBeInstanceOf(Date);
+    expect(res.title).toBe("Confirmed Return");
+    expect(res.barcode).toEqual(expect.any(String));
+    expect(res.memberName).toBe("Asha Rao");
+    const stored = await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) });
+    expect(stored).toMatchObject({ status: "confirmed", closedById: librarian.id });
+    expect((await db.select().from(activity).where(eq(activity.action, "loan.return.confirmed")))[0]).toMatchObject({
+      actorId: librarian.id,
+      bookId: book.id,
+      subjectUserId: member.id,
+      i18n: { key: "loan.return.confirmed", params: { member: "Desk Staff", borrower: "Asha Rao", title: "Confirmed Return" } },
+    });
+    const [note] = await db.select().from(notifications).where(eq(notifications.kind, "return_confirmed"));
+    expect(note).toMatchObject({ userId: member.id, dedupeKey: `return_request:${request.id}:confirmed` });
+  }, TIMEOUT);
+
+  it("a lapsed request cannot be confirmed and stays untouched until sweep", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    await db.update(returnRequests).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(returnRequests.id, request.id));
+
+    await expect(
+      confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id }),
+    ).rejects.toMatchObject({ key: "errors.returnRequestExpired" });
+    expect((await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) }))?.status).toBe("pending");
+  }, TIMEOUT);
+
+  it("a second confirm is rejected", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    await confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id });
+    await expect(
+      confirmReturnRequest(db, { requestId: request.id, actorId: librarian.id }),
+    ).rejects.toMatchObject({ key: "errors.returnRequestNotPending" });
+  }, TIMEOUT);
+
+  it("expire sweep flips lapsed pending rows once and notifies once", async () => {
+    const member = await makeUser(db, "member", "Asha Rao");
+    const book = await makeBook(db, 1, "Lapsed Return");
+    const loan = await makeLoan(db, book.id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    await db.update(returnRequests).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(returnRequests.id, request.id));
+
+    expect(await expireLapsedReturnRequests(db)).toBe(1);
+    expect(await expireLapsedReturnRequests(db)).toBe(0);
+
+    const stored = await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) });
+    expect(stored).toMatchObject({ status: "expired", closeReason: "time" });
+    expect(await db.select().from(activity).where(eq(activity.action, "loan.return.expired"))).toHaveLength(1);
+    const notes = await db.select().from(notifications).where(eq(notifications.kind, "return_expired"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ userId: member.id, dedupeKey: `return_request:${request.id}:expired` });
+  }, TIMEOUT);
+
+  it("closed-loan sweep cancels pending rows for returned loans and leaves active ones", async () => {
+    const member = await makeUser(db);
+    const other = await makeUser(db);
+    const returnedBook = await makeBook(db, 1, "Already Back");
+    const activeBook = await makeBook(db, 1, "Still Out");
+    const returnedLoan = await makeLoan(db, returnedBook.id, member.id);
+    const activeLoan = await makeLoan(db, activeBook.id, other.id);
+    const closedRequest = await createReturnRequest(db, { loanId: returnedLoan.id, userId: member.id });
+    const activeRequest = await createReturnRequest(db, { loanId: activeLoan.id, userId: other.id });
+    await db.update(loans).set({ returnedAt: new Date() }).where(eq(loans.id, returnedLoan.id));
+
+    expect(await cancelClosedLoanReturnRequests(db)).toBe(1);
+
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, closedRequest.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "loan_closed",
+    });
+    expect((await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, activeRequest.id) }))?.status).toBe("pending");
   }, TIMEOUT);
 });

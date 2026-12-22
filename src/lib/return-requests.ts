@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { activity, books, copies, loans, returnRequests, users, type ReturnRequest } from "@/lib/db/schema";
 import { activityText, stored } from "@/i18n/stored";
@@ -161,4 +161,153 @@ export async function withdrawReturnRequest(
       dedupeKey: `return_request:${request.id}:withdrawn`,
     });
   });
+}
+
+export async function confirmReturnRequest(
+  db: DB,
+  input: { requestId: string; actorId: string },
+): Promise<{ request: ReturnRequest; title: string; barcode: string; memberName: string }> {
+  return db.transaction(async (tx) => {
+    const [initial] = await tx
+      .select({ bookId: returnRequests.bookId })
+      .from(returnRequests)
+      .where(eq(returnRequests.id, input.requestId));
+    if (!initial) throw new LibraryError("errors.returnRequestNotFound");
+
+    const [book] = await tx
+      .select({ id: books.id, title: books.title })
+      .from(books)
+      .where(eq(books.id, initial.bookId))
+      .for("update");
+    if (!book) throw new LibraryError("errors.bookGone");
+    const [request] = await tx.select().from(returnRequests).where(eq(returnRequests.id, input.requestId)).for("update");
+    if (!request || request.bookId !== book.id) throw new LibraryError("errors.returnRequestNotFound");
+    if (request.status !== "pending") throw new LibraryError("errors.returnRequestNotPending");
+    const now = new Date();
+    if (!isReturnRequestLive(request, now)) throw new LibraryError("errors.returnRequestExpired");
+
+    const [copy] = await tx.select({ barcode: copies.barcode }).from(copies).where(eq(copies.id, request.copyId));
+    const [actor] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.actorId));
+    const [member] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
+    const actorName = actor?.name ?? actor?.email ?? "";
+    const memberName = member?.name ?? member?.email ?? "";
+
+    const [confirmed] = await tx
+      .update(returnRequests)
+      .set({ status: "confirmed", closedById: input.actorId, closedAt: now })
+      .where(and(eq(returnRequests.id, request.id), eq(returnRequests.status, "pending")))
+      .returning();
+    if (!confirmed) throw new LibraryError("errors.returnRequestNotPending");
+
+    await tx.insert(activity).values({
+      actorId: input.actorId,
+      action: "loan.return.confirmed",
+      bookId: request.bookId,
+      subjectUserId: request.userId,
+      ...activityText("loan.return.confirmed", {
+        member: actorName,
+        borrower: memberName,
+        title: book.title,
+        barcode: copy?.barcode ?? "",
+      }),
+    });
+    await notify(tx, {
+      userId: request.userId,
+      kind: "return_confirmed",
+      title: stored("notify.returnConfirmed.title", { title: book.title }),
+      body: stored("notify.returnConfirmed.body", { title: book.title }),
+      href: "/loans?view=mine",
+      createdAt: now,
+      dedupeKey: `return_request:${request.id}:confirmed`,
+    });
+    return { request: confirmed, title: book.title, barcode: copy?.barcode ?? "", memberName };
+  });
+}
+
+async function closeExpiredReturnRequest(
+  db: Executor,
+  request: ReturnRequest,
+  title: string,
+  closeReason: "time" | "loan_closed" | "lost",
+  now: Date,
+): Promise<boolean> {
+  const [expired] = await db
+    .update(returnRequests)
+    .set({ status: "expired", closeReason, closedAt: now })
+    .where(and(eq(returnRequests.id, request.id), eq(returnRequests.status, "pending")))
+    .returning({ id: returnRequests.id });
+  if (!expired) return false;
+
+  const [member] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, request.userId));
+  const memberName = member?.name ?? member?.email ?? "";
+  await db.insert(activity).values({
+    actorId: null,
+    action: "loan.return.expired",
+    bookId: request.bookId,
+    subjectUserId: request.userId,
+    ...activityText("loan.return.expired", { member: memberName, title }),
+  });
+  await notify(db, {
+    userId: request.userId,
+    kind: "return_expired",
+    title: stored("notify.returnExpired.title", { title }),
+    body: stored("notify.returnExpired.body", { title }),
+    href: "/loans?view=mine",
+    createdAt: now,
+    dedupeKey: `return_request:${request.id}:expired`,
+  });
+  return true;
+}
+
+/** Flip every lapsed pending return request to expired with reason `time`. Safe to run repeatedly. */
+export async function expireLapsedReturnRequests(db: DB): Promise<number> {
+  const lapsed = await db
+    .select({ id: returnRequests.id })
+    .from(returnRequests)
+    .where(and(eq(returnRequests.status, "pending"), lte(returnRequests.expiresAt, new Date())));
+  let expired = 0;
+  for (const candidate of lapsed) {
+    const didExpire = await db.transaction(async (tx) => {
+      const [request] = await tx.select().from(returnRequests).where(eq(returnRequests.id, candidate.id)).for("update");
+      if (!request || request.status !== "pending") return false;
+      const now = new Date();
+      if (isReturnRequestLive(request, now)) return false;
+      const [book] = await tx.select({ title: books.title }).from(books).where(eq(books.id, request.bookId));
+      return closeExpiredReturnRequest(tx, request, book?.title ?? "", "time", now);
+    });
+    if (didExpire) expired++;
+  }
+  return expired;
+}
+
+/** Flip pending return requests whose loan was already returned or whose copy was marked lost. */
+export async function cancelClosedLoanReturnRequests(db: DB): Promise<number> {
+  const pending = await db
+    .select({ id: returnRequests.id })
+    .from(returnRequests)
+    .where(eq(returnRequests.status, "pending"));
+  let cancelled = 0;
+  for (const candidate of pending) {
+    const didCancel = await db.transaction(async (tx) => {
+      const [initial] = await tx
+        .select({ bookId: returnRequests.bookId })
+        .from(returnRequests)
+        .where(eq(returnRequests.id, candidate.id));
+      if (!initial) return false;
+      const [book] = await tx.select({ id: books.id, title: books.title }).from(books).where(eq(books.id, initial.bookId)).for("update");
+      if (!book) return false;
+      const [request] = await tx.select().from(returnRequests).where(eq(returnRequests.id, candidate.id)).for("update");
+      if (!request || request.status !== "pending") return false;
+
+      const [loan] = await tx.select({ returnedAt: loans.returnedAt }).from(loans).where(eq(loans.id, request.loanId));
+      const [copy] = await tx.select({ status: copies.status }).from(copies).where(eq(copies.id, request.copyId));
+      const lost = copy?.status === "lost";
+      const closedLoan = !loan || Boolean(loan.returnedAt);
+      if (!lost && !closedLoan) return false;
+      const reason = lost ? "lost" : "loan_closed";
+      return closeExpiredReturnRequest(tx, request, book.title, reason, new Date());
+    });
+    if (didCancel) cancelled++;
+  }
+  return cancelled;
 }

@@ -814,6 +814,14 @@ export const es: Messages = {
       title: "Se retiró tu solicitud de devolución de «{title}»",
       body: "Tu solicitud de devolución de «{title}» ya no está activa.",
     },
+    returnConfirmed: {
+      title: "Se confirmó tu devolución de «{title}»",
+      body: "El libro «{title}» vuelve a estar en la colección.",
+    },
+    returnExpired: {
+      title: "Tu solicitud de devolución de «{title}» ha caducado",
+      body: "Tu solicitud de devolución de «{title}» ya no está activa.",
+    },
     requestExpired: {
       title: "Tu solicitud de «{title}» ha caducado",
       body: "Tu solicitud para pedir «{title}» ya no está activa.",

@@ -11,7 +11,17 @@ import { useI18n } from "@/i18n/client";
 
 export type NotificationItem = {
   id: string;
-  kind: "due_soon" | "overdue" | "hold_ready" | "fine" | "request_fulfilled" | "request_withdrawn" | "request_expired";
+  kind:
+    | "due_soon"
+    | "overdue"
+    | "hold_ready"
+    | "fine"
+    | "request_fulfilled"
+    | "request_withdrawn"
+    | "request_expired"
+    | "return_confirmed"
+    | "return_withdrawn"
+    | "return_expired";
   title: string;
   body: string;
   href: string | null;
@@ -28,6 +38,9 @@ const ICON = {
   request_fulfilled: CheckCheck,
   request_withdrawn: Bell,
   request_expired: CalendarClock,
+  return_confirmed: CheckCheck,
+  return_withdrawn: Bell,
+  return_expired: CalendarClock,
 };
 const TONE = {
   due_soon: "text-warning",
@@ -37,6 +50,9 @@ const TONE = {
   request_fulfilled: "text-success",
   request_withdrawn: "text-warning",
   request_expired: "text-muted-foreground",
+  return_confirmed: "text-success",
+  return_withdrawn: "text-warning",
+  return_expired: "text-muted-foreground",
 };
 
 export function NotificationsBell({

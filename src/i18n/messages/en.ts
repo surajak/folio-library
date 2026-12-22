@@ -795,6 +795,14 @@ export const en = {
       title: "Your return request for “{title}” was withdrawn",
       body: "The return request for “{title}” is no longer active.",
     },
+    returnConfirmed: {
+      title: "Your return of “{title}” was confirmed",
+      body: "The book “{title}” is back in the library collection.",
+    },
+    returnExpired: {
+      title: "Your return request for “{title}” expired",
+      body: "The return request for “{title}” is no longer active.",
+    },
     requestExpired: {
       title: "Your request for “{title}” expired",
       body: "The borrowing request for “{title}” is no longer active.",

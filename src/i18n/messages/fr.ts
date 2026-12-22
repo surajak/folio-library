@@ -814,6 +814,14 @@ export const fr: Messages = {
       title: "Votre demande de retour pour « {title} » a été retirée",
       body: "Votre demande de retour de « {title} » n'est plus active.",
     },
+    returnConfirmed: {
+      title: "Votre retour de « {title} » a été confirmé",
+      body: "Le livre « {title} » est de retour dans la collection.",
+    },
+    returnExpired: {
+      title: "Votre demande de retour pour « {title} » a expiré",
+      body: "Votre demande de retour de « {title} » n'est plus active.",
+    },
     requestExpired: {
       title: "Votre demande pour « {title} » a expiré",
       body: "Votre demande d'emprunt de « {title} » n'est plus active.",
