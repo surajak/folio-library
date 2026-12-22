@@ -688,6 +688,7 @@ export const es: Messages = {
     copyUnavailable: "El ejemplar {barcode} no está disponible para este libro.",
     loanNotFound: "No se encontró el préstamo.",
     alreadyReturned: "Este libro ya se devolvió.",
+    loanLost: "Este libro se marcó como perdido y no se puede devolver.",
     returnOwn: "Solo puedes devolver tus propios libros.",
     barcodeRequired: "Escanea o escribe un código de barras.",
     copyNotOnLoan: "El ejemplar {barcode} no está prestado.",
@@ -700,6 +701,10 @@ export const es: Messages = {
     requestNotFound: "No se encontró la solicitud de préstamo.",
     requestNotPending: "La solicitud de préstamo ya no está pendiente.",
     requestExpired: "La solicitud de préstamo ha vencido.",
+    returnRequestNotFound: "No se encontró la solicitud de devolución.",
+    returnRequestNotPending: "La solicitud de devolución ya no está pendiente.",
+    returnRequestExpired: "La solicitud de devolución ha vencido.",
+    returnRequestPending: "Este préstamo ya tiene una solicitud de devolución pendiente.",
     cancelOwn: "Solo puedes cancelar tus propias reservas.",
     copyCount: "Añade entre 1 y 50 ejemplares a la vez.",
     copyNotFound: "No se encontró el ejemplar.",
@@ -805,6 +810,10 @@ export const es: Messages = {
       title: "Se retiró tu solicitud de «{title}»",
       body: "Tu solicitud para pedir «{title}» ya no está activa.",
     },
+    returnWithdrawn: {
+      title: "Se retiró tu solicitud de devolución de «{title}»",
+      body: "Tu solicitud de devolución de «{title}» ya no está activa.",
+    },
     requestExpired: {
       title: "Tu solicitud de «{title}» ha caducado",
       body: "Tu solicitud para pedir «{title}» ya no está activa.",
@@ -835,6 +844,12 @@ export const es: Messages = {
       fulfilled: "{member} recibió «{title}» ({barcode}) tras solicitarlo",
       withdrawn: "{member} retiró su solicitud de «{title}»",
       expired: "La solicitud de {member} para «{title}» ha caducado",
+    },
+    return: {
+      requested: "{member} pidió devolver «{title}» ({barcode})",
+      confirmed: "{member} confirmó la devolución de «{title}» ({barcode})",
+      withdrawn: "{member} retiró la solicitud de devolución de «{title}»",
+      expired: "La solicitud de devolución de {member} para «{title}» ha caducado",
     },
   },
   activity: {

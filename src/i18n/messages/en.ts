@@ -669,6 +669,7 @@ export const en = {
     copyUnavailable: "Copy {barcode} isn't available for this book.",
     loanNotFound: "Loan not found.",
     alreadyReturned: "This book was already returned.",
+    loanLost: "This book was marked lost and cannot be returned.",
     returnOwn: "You can only return your own books.",
     barcodeRequired: "Scan or type a barcode.",
     copyNotOnLoan: "Copy {barcode} isn't on loan.",
@@ -681,6 +682,10 @@ export const en = {
     requestNotFound: "Borrowing request not found.",
     requestNotPending: "Borrowing request is no longer pending.",
     requestExpired: "Borrowing request has expired.",
+    returnRequestNotFound: "Return request not found.",
+    returnRequestNotPending: "Return request is no longer pending.",
+    returnRequestExpired: "Return request has expired.",
+    returnRequestPending: "This loan already has a pending return request.",
     cancelOwn: "You can only cancel your own holds.",
     copyCount: "Add between 1 and 50 copies at a time.",
     copyNotFound: "Copy not found.",
@@ -786,6 +791,10 @@ export const en = {
       title: "Your request for “{title}” was withdrawn",
       body: "The borrowing request for “{title}” is no longer active.",
     },
+    returnWithdrawn: {
+      title: "Your return request for “{title}” was withdrawn",
+      body: "The return request for “{title}” is no longer active.",
+    },
     requestExpired: {
       title: "Your request for “{title}” expired",
       body: "The borrowing request for “{title}” is no longer active.",
@@ -816,6 +825,12 @@ export const en = {
       fulfilled: "{member} checked out “{title}” ({barcode}) after requesting it",
       withdrawn: "{member} withdrew the request for “{title}”",
       expired: "{member}'s request for “{title}” expired",
+    },
+    return: {
+      requested: "{member} asked to return “{title}” ({barcode})",
+      confirmed: "{member} confirmed the return of “{title}” ({barcode})",
+      withdrawn: "{member} withdrew the return request for “{title}”",
+      expired: "{member}'s return request for “{title}” expired",
     },
   },
   activity: {

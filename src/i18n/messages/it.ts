@@ -688,6 +688,7 @@ export const it: Messages = {
     copyUnavailable: "La copia {barcode} non è disponibile per questo libro.",
     loanNotFound: "Prestito non trovato.",
     alreadyReturned: "Questo libro è già stato restituito.",
+    loanLost: "Questo libro è stato segnato come perso e non può essere restituito.",
     returnOwn: "Puoi restituire solo i tuoi libri.",
     barcodeRequired: "Scansiona o digita un codice a barre.",
     copyNotOnLoan: "La copia {barcode} non è in prestito.",
@@ -700,6 +701,10 @@ export const it: Messages = {
     requestNotFound: "Richiesta di prestito non trovata.",
     requestNotPending: "La richiesta di prestito non è più in attesa.",
     requestExpired: "La richiesta di prestito è scaduta.",
+    returnRequestNotFound: "Richiesta di restituzione non trovata.",
+    returnRequestNotPending: "La richiesta di restituzione non è più in attesa.",
+    returnRequestExpired: "La richiesta di restituzione è scaduta.",
+    returnRequestPending: "Questo prestito ha già una richiesta di restituzione in attesa.",
     cancelOwn: "Puoi annullare solo le tue prenotazioni.",
     copyCount: "Aggiungi da 1 a 50 copie alla volta.",
     copyNotFound: "Copia non trovata.",
@@ -805,6 +810,10 @@ export const it: Messages = {
       title: "La tua richiesta per «{title}» è stata ritirata",
       body: "La richiesta di prestito per «{title}» non è più attiva.",
     },
+    returnWithdrawn: {
+      title: "La tua richiesta di restituzione per «{title}» è stata ritirata",
+      body: "La richiesta di restituzione per «{title}» non è più attiva.",
+    },
     requestExpired: {
       title: "La tua richiesta per «{title}» è scaduta",
       body: "La richiesta di prestito per «{title}» non è più attiva.",
@@ -835,6 +844,12 @@ export const it: Messages = {
       fulfilled: "{member} ha ricevuto «{title}» ({barcode}) dopo averlo richiesto",
       withdrawn: "{member} ha ritirato la richiesta per «{title}»",
       expired: "La richiesta di {member} per «{title}» è scaduta",
+    },
+    return: {
+      requested: "{member} ha chiesto di restituire «{title}» ({barcode})",
+      confirmed: "{member} ha confermato la restituzione di «{title}» ({barcode})",
+      withdrawn: "{member} ha ritirato la richiesta di restituzione per «{title}»",
+      expired: "La richiesta di restituzione di {member} per «{title}» è scaduta",
     },
   },
   activity: {

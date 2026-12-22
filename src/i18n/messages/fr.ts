@@ -688,6 +688,7 @@ export const fr: Messages = {
     copyUnavailable: "L'exemplaire {barcode} n'est pas disponible pour ce livre.",
     loanNotFound: "Prêt introuvable.",
     alreadyReturned: "Ce livre a déjà été rendu.",
+    loanLost: "Ce livre a été déclaré perdu et ne peut pas être rendu.",
     returnOwn: "Vous ne pouvez rendre que vos propres livres.",
     barcodeRequired: "Scannez ou saisissez un code-barres.",
     copyNotOnLoan: "L'exemplaire {barcode} n'est pas en prêt.",
@@ -700,6 +701,10 @@ export const fr: Messages = {
     requestNotFound: "Demande d’emprunt introuvable.",
     requestNotPending: "Cette demande d’emprunt n’est plus en attente.",
     requestExpired: "Cette demande d’emprunt a expiré.",
+    returnRequestNotFound: "Demande de retour introuvable.",
+    returnRequestNotPending: "Cette demande de retour n’est plus en attente.",
+    returnRequestExpired: "Cette demande de retour a expiré.",
+    returnRequestPending: "Ce prêt a déjà une demande de retour en attente.",
     cancelOwn: "Vous ne pouvez annuler que vos propres réservations.",
     copyCount: "Ajoutez entre 1 et 50 exemplaires à la fois.",
     copyNotFound: "Exemplaire introuvable.",
@@ -805,6 +810,10 @@ export const fr: Messages = {
       title: "Votre demande pour « {title} » a été retirée",
       body: "Votre demande d'emprunt de « {title} » n'est plus active.",
     },
+    returnWithdrawn: {
+      title: "Votre demande de retour pour « {title} » a été retirée",
+      body: "Votre demande de retour de « {title} » n'est plus active.",
+    },
     requestExpired: {
       title: "Votre demande pour « {title} » a expiré",
       body: "Votre demande d'emprunt de « {title} » n'est plus active.",
@@ -835,6 +844,12 @@ export const fr: Messages = {
       fulfilled: "{member} a emprunté « {title} » ({barcode}) après en avoir fait la demande",
       withdrawn: "{member} a retiré sa demande pour « {title} »",
       expired: "La demande de {member} pour « {title} » a expiré",
+    },
+    return: {
+      requested: "{member} a demandé à rendre « {title} » ({barcode})",
+      confirmed: "{member} a confirmé le retour de « {title} » ({barcode})",
+      withdrawn: "{member} a retiré la demande de retour pour « {title} »",
+      expired: "La demande de retour de {member} pour « {title} » a expiré",
     },
   },
   activity: {
