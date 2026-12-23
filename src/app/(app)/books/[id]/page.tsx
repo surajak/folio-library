@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInCalendarDays } from "date-fns";
 import { ArrowLeft, CalendarClock, Hash, Languages, MapPin, Pencil, BookText, Building2, Users } from "lucide-react";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { BookCover } from "@/components/book-cover";
 import { AvailabilityBadge, Stars } from "@/components/books/bits";
 import { BookGrid } from "@/components/books/book-views";
 import { getDb } from "@/lib/db/client";
-import { memberships, users } from "@/lib/db/schema";
+import { borrowRequests, returnRequests, users } from "@/lib/db/schema";
 import { getBook, getSimilarBooks } from "@/lib/library";
 import { can } from "@/lib/permissions";
 import { getCurrentUser, requireUser } from "@/lib/session";
@@ -24,14 +24,14 @@ import type { MessageKey } from "@/i18n";
 
 export async function generateMetadata({ params }: PageProps<"/books/[id]">) {
   const user = await getCurrentUser();
-  const data = user ? await getBook(user.library.id, (await params).id) : null;
+  const data = user ? await getBook((await params).id) : null;
   return { title: data?.book.title ?? (await getI18n()).t("bookPage.book") };
 }
 
 export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const { id } = await params;
   const user = await requireUser();
-  const data = await getBook(user.library.id, id);
+  const data = await getBook(id);
   if (!data) notFound();
   const { t, date, relative, money } = await getI18n();
   const { book, activeLoans, queue, reviews, history, copies } = data;
@@ -44,6 +44,36 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const myHold = myHoldIndex >= 0 ? queue[myHoldIndex] : undefined;
   const waitingAhead = myHold ? queue.slice(0, myHoldIndex).filter((h) => h.status === "waiting").length : 0;
   const myReview = reviews.find((r) => r.userId === user.id);
+  const [myRequest, myReturnRequest] = await Promise.all([
+    (await getDb())
+      .select({ id: borrowRequests.id, expiresAt: borrowRequests.expiresAt })
+      .from(borrowRequests)
+      .where(
+        and(
+          eq(borrowRequests.bookId, id),
+          eq(borrowRequests.userId, user.id),
+          eq(borrowRequests.status, "pending"),
+          gt(borrowRequests.expiresAt, new Date()),
+        ),
+      )
+      .limit(1)
+      .then((rows) => rows[0]),
+    (myLoan
+      ? (await getDb())
+          .select({ id: returnRequests.id, expiresAt: returnRequests.expiresAt })
+          .from(returnRequests)
+          .where(
+            and(
+              eq(returnRequests.loanId, myLoan.id),
+              eq(returnRequests.userId, user.id),
+              eq(returnRequests.status, "pending"),
+              gt(returnRequests.expiresAt, new Date()),
+            ),
+          )
+          .limit(1)
+          .then((rows) => rows[0])
+      : Promise.resolve(undefined)),
+  ]);
 
   const [similar, members] = await Promise.all([
     getSimilarBooks(book),
@@ -51,9 +81,8 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
       ? getDb().then((db) =>
           db
             .select({ id: users.id, name: users.name, email: users.email })
-            .from(memberships)
-            .innerJoin(users, eq(users.id, memberships.userId))
-            .where(eq(memberships.libraryId, lib.id))
+            .from(users)
+            .where(isNotNull(users.role))
             .orderBy(asc(users.name)),
         )
       : Promise.resolve([]),
@@ -110,6 +139,8 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 available={book.available}
                 myLoan={myLoan ? { id: myLoan.id, dueAt: myLoan.dueAt.toISOString(), renewals: myLoan.renewals } : null}
                 myHold={myHold ? { id: myHold.id, status: myHold.status, expiresAt: myHold.expiresAt?.toISOString() ?? null, position: waitingAhead + 1 } : null}
+                myRequest={myRequest ? { id: myRequest.id, expiresAt: myRequest.expiresAt.toISOString() } : null}
+                myReturnRequest={myReturnRequest ? { id: myReturnRequest.id, expiresAt: myReturnRequest.expiresAt.toISOString() } : null}
                 staff={staff}
                 members={members.map((m) => ({ id: m.id, name: m.name ?? m.email, email: m.email }))}
                 freeCopies={copies.filter((c) => c.status === "active" && !c.loan).map((c) => c.barcode)}
@@ -207,11 +238,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                         {staff || h.userId === user.id ? h.user.name ?? h.user.email : t("bookPage.aMember")}
                         {h.userId === user.id && <Badge variant="secondary">{t("bookPage.you")}</Badge>}
                       </span>
-                      {h.status === "ready" ? (
-                        <Badge className="bg-success/15 text-success">{h.expiresAt ? t("bookPage.readyUntil", { date: h.expiresAt }) : t("bookPage.readySoon")}</Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt) })}</span>
-                      )}
+                      <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt) })}</span>
                     </li>
                   ))}
                 </ol>

@@ -14,9 +14,9 @@ import { activityText } from "@/i18n/stored";
 import { translateIssue } from "@/i18n/issues";
 import { run } from "./result";
 
-async function ownBook(libraryId: string, id: string) {
+async function ownBook(id: string) {
   const db = await getDb();
-  const book = await db.query.books.findFirst({ where: and(eq(books.id, id), eq(books.libraryId, libraryId)) });
+  const book = await db.query.books.findFirst({ where: eq(books.id, id) });
   if (!book) throw new LibraryError("errors.bookNotFound");
   return book;
 }
@@ -27,15 +27,14 @@ export async function createBook(input: BookInput) {
     const { copies: count, ...data } = bookInput.parse(input);
     const db = await getDb();
     const book = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(books).values({ ...data, libraryId: user.library.id, createdById: user.id }).returning();
+      const [created] = await tx.insert(books).values({ ...data, createdById: user.id }).returning();
       await tx.insert(activity).values({
-        libraryId: user.library.id,
         actorId: user.id,
         action: "book.create",
         bookId: created.id,
         ...activityText("activity.bookCreate", { member: user.name, title: created.title }),
       });
-      await addCopies({ libraryId: user.library.id, bookId: created.id, count, condition: "new", actorId: null }, tx);
+      await addCopies({ bookId: created.id, count, condition: "new", actorId: null }, tx);
       return created;
     });
     revalidatePath("/", "layout");
@@ -47,7 +46,7 @@ export async function createBook(input: BookInput) {
 export async function updateBook(id: string, input: BookInput) {
   return run(async () => {
     const user = await authorize("books:manage");
-    await ownBook(user.library.id, id);
+    await ownBook(id);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { copies: _ignored, ...data } = bookInput.parse(input);
     const db = await getDb();
@@ -57,7 +56,6 @@ export async function updateBook(id: string, input: BookInput) {
       .where(eq(books.id, id))
       .returning();
     await db.insert(activity).values({
-      libraryId: user.library.id,
       actorId: user.id,
       action: "book.update",
       bookId: id,
@@ -72,13 +70,12 @@ export async function updateBook(id: string, input: BookInput) {
 export async function deleteBook(id: string) {
   return run(async () => {
     const user = await authorize("books:manage");
-    const book = await ownBook(user.library.id, id);
+    const book = await ownBook(id);
     const db = await getDb();
     const out = await db.query.loans.findFirst({ where: and(eq(loans.bookId, id), isNull(loans.returnedAt)) });
     if (out) throw new LibraryError("errors.deleteOnLoan");
     await db.delete(books).where(eq(books.id, id));
     await db.insert(activity).values({
-      libraryId: user.library.id,
       actorId: user.id,
       action: "book.delete",
       ...activityText("activity.bookDelete", { member: user.name, title: book.title }),
@@ -93,7 +90,6 @@ export async function addCopiesToBook(bookId: string, count: number, condition: 
   return run(async () => {
     const user = await authorize("books:manage");
     const res = await addCopies({
-      libraryId: user.library.id,
       bookId,
       count: Number(count),
       condition: z.enum(copyConditionEnum.enumValues).parse(condition),
@@ -120,7 +116,7 @@ export async function editCopy(copyId: string, patch: z.input<typeof copyPatch>)
   return run(async () => {
     const user = await authorize("books:manage");
     const data = copyPatch.parse(patch);
-    const res = await updateCopy({ libraryId: user.library.id, copyId, ...data, actorId: user.id });
+    const res = await updateCopy({ copyId, ...data, actorId: user.id });
     revalidatePath("/", "layout");
     const { t, tk } = await getI18n();
     return { message: res.what === "unchanged" ? t("actions.noChanges") : tk(`activity.copyUpdate.${res.what}`, { barcode: res.barcode, title: res.title, condition: data.condition ? tk(`conditions.${data.condition}`) : "" }) };
@@ -187,15 +183,14 @@ export async function importBooksCsv(csv: string) {
       const created = await tx
         .insert(books)
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        .values(valid.map(({ copies: _c, ...b }) => ({ ...b, libraryId: user.library.id, createdById: user.id })))
+        .values(valid.map(({ copies: _c, ...b }) => ({ ...b, createdById: user.id })))
         .returning({ id: books.id });
       let n = 0;
       for (const [i, b] of created.entries()) {
-        await addCopies({ libraryId: user.library.id, bookId: b.id, count: valid[i].copies, condition: "new", actorId: null }, tx);
+        await addCopies({ bookId: b.id, count: valid[i].copies, condition: "new", actorId: null }, tx);
         n += valid[i].copies;
       }
       await tx.insert(activity).values({
-        libraryId: user.library.id,
         actorId: user.id,
         action: "book.import",
         ...activityText("activity.bookImport", { member: user.name, count: valid.length, copies: n }),

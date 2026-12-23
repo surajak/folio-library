@@ -34,7 +34,6 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/logo";
 import { CommandMenu, useCommandMenu } from "@/components/shell/command-menu";
-import { LibrarySwitcher } from "@/components/shell/library-switcher";
 import { navFor, type NavItem } from "@/components/shell/nav";
 import { NotificationsBell, type NotificationItem } from "@/components/shell/notifications-bell";
 import { signOutAction } from "@/lib/actions/auth";
@@ -132,7 +131,6 @@ export function AppShell({
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 border-r bg-sidebar px-4 py-5 lg:flex">
         <Logo className="px-2" />
-        <LibrarySwitcher user={user} />
         <NavLinks user={user} badges={badges} />
         <div className="mt-auto">{sidebarFooter}</div>
       </aside>
@@ -149,7 +147,6 @@ export function AppShell({
               <SheetTitle className="sr-only">{t("shell.navigation")}</SheetTitle>
               <div className="flex h-full flex-col gap-6">
                 <Logo />
-                <LibrarySwitcher user={user} onNavigate={() => setMobileOpen(false)} />
                 <NavLinks user={user} badges={badges} onNavigate={() => setMobileOpen(false)} />
                 <div className="mt-auto">{sidebarFooter}</div>
               </div>
@@ -174,7 +171,7 @@ export function AppShell({
                 </Link>
               </Button>
             )}
-            <NotificationsBell items={notifications.items} unread={notifications.unread} multiLibrary={user.libraries.length > 1} currentLibraryId={user.library.id} />
+            <NotificationsBell items={notifications.items} unread={notifications.unread} />
             <LanguageSwitcher />
             <ThemeToggle />
             <DropdownMenu>

@@ -1,11 +1,13 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db/client";
-import { activity, books, copies, fines, holds, libraries, loans, memberships, reviews, users, type CopyCondition, type Library } from "@/lib/db/schema";
+import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type Copy, type CopyCondition, type Library, type Loan, type User } from "@/lib/db/schema";
 import { overdueFineCents } from "@/lib/money";
 import { notify } from "@/lib/reminders";
 import { AppError } from "@/lib/errors";
 import { activityText, keyParam, stored, type StoredText } from "@/i18n/stored";
+import { getLibrarySettings } from "@/lib/settings";
+import { closeReturnRequestForLoan } from "@/lib/return-requests";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -27,6 +29,7 @@ const money = (cents: number, lib: Pick<Library, "currency">) => ({ cents, curre
 export const totalCopiesSql = sql<number>`(select count(*)::int from copies c where c.book_id = "books"."id" and c.status = 'active')`;
 export const activeLoansSql = sql<number>`(select count(*)::int from loans l where l.book_id = "books"."id" and l.returned_at is null)`;
 const readyHoldsSql = sql<number>`(select count(*)::int from holds h where h.book_id = "books"."id" and h.status = 'ready')`;
+const pendingClaimsSql = sql<number>`(select count(*)::int from borrow_requests br where br.book_id = "books"."id" and br.status = 'pending' and br.expires_at > now())`;
 const waitingHoldsSql = sql<number>`(select count(*)::int from holds h where h.book_id = "books"."id" and h.status = 'waiting')`;
 const avgRatingSql = sql<number | null>`(select round(avg(r.rating)::numeric, 1)::float from reviews r where r.book_id = "books"."id")`;
 const reviewCountSql = sql<number>`(select count(*)::int from reviews r where r.book_id = "books"."id")`;
@@ -34,7 +37,6 @@ export const loanCountSql = sql<number>`(select count(*)::int from loans l where
 
 export const bookListColumns = {
   id: books.id,
-  libraryId: books.libraryId,
   title: books.title,
   author: books.author,
   isbn: books.isbn,
@@ -50,6 +52,7 @@ export const bookListColumns = {
   totalCopies: totalCopiesSql,
   activeLoans: activeLoansSql,
   readyHolds: readyHoldsSql,
+  pendingClaims: pendingClaimsSql,
   waitingHolds: waitingHoldsSql,
   avgRating: avgRatingSql,
   reviewCount: reviewCountSql,
@@ -58,7 +61,6 @@ export const bookListColumns = {
 
 export type BookListItem = {
   id: string;
-  libraryId: string;
   title: string;
   author: string;
   isbn: string | null;
@@ -81,12 +83,13 @@ export type BookListItem = {
   available: number;
 };
 
-export function withAvailability<T extends { totalCopies: number; activeLoans: number; readyHolds: number }>(b: T) {
-  return { ...b, available: Math.max(0, b.totalCopies - b.activeLoans - b.readyHolds) };
+export function withAvailability<T extends { totalCopies: number; activeLoans: number; pendingClaims: number }>(b: T) {
+  const { pendingClaims, ...book } = b;
+  return { ...book, available: Math.max(0, b.totalCopies - b.activeLoans - pendingClaims) };
 }
 
-export async function getLibrary(db: Executor, libraryId: string): Promise<Library> {
-  const [lib] = await db.select().from(libraries).where(eq(libraries.id, libraryId));
+async function requireLibrarySettings(db: Executor): Promise<Library> {
+  const lib = await getLibrarySettings(db);
   if (!lib) throw new LibraryError("errors.libraryNotFound");
   return lib;
 }
@@ -101,7 +104,6 @@ export const SORTS = ["relevance", "title", "author", "newest", "year", "popular
 export type Sort = (typeof SORTS)[number];
 
 export type BookSearch = {
-  libraryId: string;
   q?: string;
   field?: SearchField;
   genre?: string;
@@ -116,7 +118,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
 export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
   const db = await getDb();
-  const where: SQL[] = [eq(books.libraryId, params.libraryId)];
+  const where: SQL[] = [];
   const q = params.q?.trim();
   const field = params.field ?? "all";
 
@@ -151,7 +153,7 @@ export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
   if (params.genre) where.push(eq(books.genre, params.genre));
   if (params.yearFrom) where.push(sql`${books.publishedYear} >= ${params.yearFrom}`);
   if (params.yearTo) where.push(sql`${books.publishedYear} <= ${params.yearTo}`);
-  if (params.availableOnly) where.push(sql`${totalCopiesSql} - ${activeLoansSql} - ${readyHoldsSql} > 0`);
+  if (params.availableOnly) where.push(sql`${totalCopiesSql} - ${activeLoansSql} - ${pendingClaimsSql} > 0`);
 
   const sort = params.sort ?? (q ? "relevance" : "title");
   const orderBy: SQL[] = [];
@@ -194,12 +196,12 @@ export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
   return rows.map(withAvailability);
 }
 
-export async function getGenres(libraryId: string): Promise<string[]> {
+export async function getGenres(): Promise<string[]> {
   const db = await getDb();
   const rows = await db
     .selectDistinct({ genre: books.genre })
     .from(books)
-    .where(and(eq(books.libraryId, libraryId), sql`${books.genre} is not null`))
+    .where(sql`${books.genre} is not null`)
     .orderBy(asc(books.genre));
   return rows.map((r) => r.genre!).filter(Boolean);
 }
@@ -208,13 +210,11 @@ export async function getGenres(libraryId: string): Promise<string[]> {
 // Book detail
 // ---------------------------------------------------------------------------
 
-export async function getBook(libraryId: string, id: string) {
+export async function getBook(id: string) {
   const db = await getDb();
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const [owner] = await db.select({ libraryId: books.libraryId }).from(books).where(eq(books.id, id));
-  // A book from another library is "not found": tenants never see each other's data.
-  if (!owner || owner.libraryId !== libraryId) return null;
-  await processHoldQueue(db, id);
+  const [owner] = await db.select({ id: books.id }).from(books).where(eq(books.id, id));
+  if (!owner) return null;
   const [row] = await db
     .select({ ...bookListColumns, description: books.description, updatedAt: books.updatedAt })
     .from(books)
@@ -229,7 +229,7 @@ export async function getBook(libraryId: string, id: string) {
     db.query.holds.findMany({
       where: and(eq(holds.bookId, id), inArray(holds.status, ["waiting", "ready"])),
       with: { user: { columns: { id: true, name: true, email: true } } },
-      orderBy: [sql`case when ${holds.status} = 'ready' then 0 else 1 end`, asc(holds.createdAt)],
+      orderBy: asc(holds.createdAt),
     }),
     db.query.reviews.findMany({
       where: eq(reviews.bookId, id),
@@ -250,7 +250,7 @@ export async function getBook(libraryId: string, id: string) {
   return { book: withAvailability(row), activeLoans, queue, reviews: bookReviews, history, copies: copyList };
 }
 
-export async function getSimilarBooks(book: { id: string; libraryId: string; genre: string | null; author: string; tags: string[] }) {
+export async function getSimilarBooks(book: { id: string; genre: string | null; author: string; tags: string[] }) {
   const db = await getDb();
   const tagOverlap = book.tags.length
     ? sql`cardinality(array(select unnest(${books.tags}) intersect select unnest(ARRAY[${sql.join(
@@ -262,7 +262,7 @@ export async function getSimilarBooks(book: { id: string; libraryId: string; gen
   const rows = await db
     .select({ ...bookListColumns, score })
     .from(books)
-    .where(and(eq(books.libraryId, book.libraryId), sql`${books.id} <> ${book.id}`, sql`${score} > 0`))
+    .where(and(sql`${books.id} <> ${book.id}`, sql`${score} > 0`))
     .orderBy(desc(score), desc(loanCountSql))
     .limit(6);
   return rows.map(withAvailability);
@@ -273,75 +273,84 @@ export async function getSimilarBooks(book: { id: string; libraryId: string; gen
 // ---------------------------------------------------------------------------
 
 /**
- * Expires reservations that were not picked up in time and promotes the next
- * people in line while copies are free. Safe to call any time.
+ * A hold is an availability notice, not a reservation: when a copy becomes free, tell every
+ * eligible member on the waitlist and leave the copy for whoever borrows it first.
+ * `eventKey` identifies what freed the copy, so one event notifies each member once.
  */
-export async function processHoldQueue(db: Executor, bookId: string) {
-  const now = new Date();
-  await db
-    .update(holds)
-    .set({ status: "expired" })
-    .where(and(eq(holds.bookId, bookId), eq(holds.status, "ready"), lt(holds.expiresAt, now)));
-
+export async function notifyWaitlistAvailability(
+  db: Executor,
+  { bookId, eventKey }: { bookId: string; eventKey: string },
+): Promise<number> {
   const [book] = await db
-    .select({ totalCopies: totalCopiesSql, activeLoans: activeLoansSql, readyHolds: readyHoldsSql, title: books.title, libraryId: books.libraryId })
+    .select({ totalCopies: totalCopiesSql, activeLoans: activeLoansSql, pendingClaims: pendingClaimsSql, title: books.title })
     .from(books)
     .where(eq(books.id, bookId));
-  if (!book) return;
-  let free = book.totalCopies - book.activeLoans - book.readyHolds;
-  if (free <= 0) return;
+  if (!book) return 0;
+  if (book.totalCopies - book.activeLoans - book.pendingClaims <= 0) return 0;
 
-  const lib = await getLibrary(db, book.libraryId);
+  const lib = await requireLibrarySettings(db);
   const waiting = await db.query.holds.findMany({
-    where: and(eq(holds.bookId, bookId), eq(holds.status, "waiting")),
-    orderBy: asc(holds.createdAt),
-    with: { user: { columns: { name: true, email: true } } },
-    limit: free,
+    where: and(
+      eq(holds.bookId, bookId),
+      eq(holds.status, "waiting"),
+      // Members who already have the book or are already in the borrowing flow get nothing new.
+      sql`not exists (select 1 from loans l where l.book_id = "holds"."book_id" and l.user_id = "holds"."user_id" and l.returned_at is null)`,
+      sql`not exists (select 1 from borrow_requests br where br.book_id = "holds"."book_id" and br.user_id = "holds"."user_id" and br.status = 'pending' and br.expires_at > now())`,
+      // Accounts without library access are not eligible for availability notifications.
+      sql`not exists (select 1 from users u where u.id = "holds"."user_id" and u.role is null)`,
+    ),
   });
-  for (const h of waiting) {
-    if (free <= 0) break;
-    const expiresAt = new Date(now.getTime() + lib.holdPickupDays * DAY);
-    await db.update(holds).set({ status: "ready", readyAt: now, expiresAt }).where(eq(holds.id, h.id));
-    await db.insert(activity).values({
-      libraryId: lib.id,
-      action: "hold.ready",
-      bookId,
-      subjectUserId: h.userId,
-      ...activityText("activity.holdReady", { title: book.title, member: h.user.name ?? h.user.email }),
-    });
+  for (const hold of waiting) {
     await notify(db, {
-      userId: h.userId,
-      libraryId: lib.id,
+      userId: hold.userId,
       kind: "hold_ready",
-      title: stored("notify.holdReady.title", { title: book.title }),
-      body: stored("notify.holdReady.body", { library: lib.name, date: expiresAt }),
+      title: stored("notify.holdAvailable.title", { title: book.title }),
+      body: stored("notify.holdAvailable.body", { title: book.title, library: lib.name }),
       href: `/books/${bookId}`,
-      dedupeKey: `hold_ready:${h.id}`,
+      dedupeKey: `hold_available:${hold.id}:${eventKey}`,
     });
-    free--;
   }
+  return waiting.length;
 }
 
 // ---------------------------------------------------------------------------
 // Members, fines
 // ---------------------------------------------------------------------------
 
-async function membershipOf(db: Executor, libraryId: string, userId: string) {
-  const [m] = await db
-    .select({ role: memberships.role, name: users.name, email: users.email })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.libraryId, libraryId), eq(memberships.userId, userId)));
-  return m ?? null;
+async function memberUser(db: Executor, userId: string) {
+  const [user] = await db
+    .select({ role: users.role, name: users.name, email: users.email })
+    .from(users)
+    .where(and(eq(users.id, userId), sql`${users.role} is not null`));
+  return user ?? null;
 }
 
-/** Sum of a member's unpaid fines at one library, in cents. */
-export async function getBalance(db: Executor, libraryId: string, userId: string) {
+/** Sum of a member's unpaid fines, in cents. */
+export async function getBalance(db: Executor, userId: string) {
   const [{ total }] = await db
     .select({ total: sql<number>`coalesce(sum(${fines.amountCents}), 0)::int` })
     .from(fines)
-    .where(and(eq(fines.libraryId, libraryId), eq(fines.userId, userId), eq(fines.status, "open")));
+    .where(and(eq(fines.userId, userId), eq(fines.status, "open")));
   return total;
+}
+
+export async function assertBorrowEligibility(db: Executor, { bookId, userId, actorId }: { bookId: string; userId: string; actorId: string }) {
+  const lib = await requireLibrarySettings(db);
+  const member = await memberUser(db, userId);
+  if (!member) throw new LibraryError("errors.notMember");
+
+  const active = await db.query.loans.findMany({ where: and(eq(loans.userId, userId), isNull(loans.returnedAt)) });
+  if (active.some((loan) => loan.bookId === bookId)) {
+    throw new LibraryError(actorId === userId ? "errors.alreadyHaveIt" : "errors.memberHasIt", { member: member.name ?? member.email });
+  }
+  if (active.length >= lib.maxLoans) throw new LibraryError("errors.loanLimit", { count: lib.maxLoans });
+  if (active.some((loan) => loan.dueAt < new Date())) throw new LibraryError("errors.overdueFirst");
+  const owed = await getBalance(db, userId);
+  if (lib.blockAtCents > 0 && owed >= lib.blockAtCents) {
+    throw new LibraryError("errors.finesBlock", { amount: money(owed, lib) });
+  }
+
+  return { lib, member };
 }
 
 async function chargeFine(
@@ -352,11 +361,10 @@ async function chargeFine(
   if (f.amountCents <= 0) return null;
   const [fine] = await db
     .insert(fines)
-    .values({ libraryId: lib.id, userId: f.userId, loanId: f.loanId ?? null, amountCents: f.amountCents, reason: f.reason, note: f.note ?? null })
+    .values({ userId: f.userId, loanId: f.loanId ?? null, amountCents: f.amountCents, reason: f.reason, note: f.note ?? null })
     .returning();
   await notify(db, {
     userId: f.userId,
-    libraryId: lib.id,
     kind: "fine",
     title: stored(`notify.fine.${f.reason}`, { amount: money(f.amountCents, lib) }),
     body: f.about,
@@ -370,10 +378,10 @@ async function chargeFine(
 // Loans
 // ---------------------------------------------------------------------------
 
-async function lockBook(tx: Executor, libraryId: string, bookId: string) {
-  const res = await tx.execute(sql`select id, title, library_id from books where id = ${bookId} for update`);
-  const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { id: string; title: string; library_id: string }[];
-  if (!rows.length || rows[0].library_id !== libraryId) throw new LibraryError("errors.bookGone");
+async function lockBook(tx: Executor, bookId: string) {
+  const res = await tx.execute(sql`select id, title from books where id = ${bookId} for update`);
+  const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { id: string; title: string }[];
+  if (!rows.length) throw new LibraryError("errors.bookGone");
   return rows[0];
 }
 
@@ -383,13 +391,11 @@ async function lockBook(tx: Executor, libraryId: string, bookId: string) {
  * locks the book row, so two people can never get the last copy.
  */
 export async function borrowBook({
-  libraryId,
   bookId,
   userId,
   actorId,
   barcode,
 }: {
-  libraryId: string;
   bookId: string;
   userId: string;
   actorId: string;
@@ -397,21 +403,8 @@ export async function borrowBook({
 }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const book = await lockBook(tx, libraryId, bookId);
-    const lib = await getLibrary(tx, libraryId);
-    await processHoldQueue(tx, bookId);
-
-    const member = await membershipOf(tx, libraryId, userId);
-    if (!member) throw new LibraryError("errors.notMember");
-
-    const active = await tx.query.loans.findMany({ where: and(eq(loans.libraryId, libraryId), eq(loans.userId, userId), isNull(loans.returnedAt)) });
-    if (active.some((l) => l.bookId === bookId)) throw new LibraryError(actorId === userId ? "errors.alreadyHaveIt" : "errors.memberHasIt", { member: member.name ?? member.email });
-    if (active.length >= lib.maxLoans) throw new LibraryError("errors.loanLimit", { count: lib.maxLoans });
-    if (active.some((l) => l.dueAt < new Date())) throw new LibraryError("errors.overdueFirst");
-    const owed = await getBalance(tx, libraryId, userId);
-    if (lib.blockAtCents > 0 && owed >= lib.blockAtCents) {
-      throw new LibraryError("errors.finesBlock", { amount: money(owed, lib) });
-    }
+    const book = await lockBook(tx, bookId);
+    const { lib, member } = await assertBorrowEligibility(tx, { bookId, userId, actorId });
 
     // Free copies: active and not currently on loan.
     const free = await tx
@@ -425,34 +418,47 @@ export async function borrowBook({
         ),
       )
       .orderBy(asc(copies.barcode));
-    const readyHolds = await tx.query.holds.findMany({ where: and(eq(holds.bookId, bookId), eq(holds.status, "ready")) });
-    const myReady = readyHolds.find((h) => h.userId === userId);
-    const reservedForOthers = readyHolds.length - (myReady ? 1 : 0);
-    if (free.length - reservedForOthers <= 0) {
-      throw new LibraryError(
-        reservedForOthers > 0 && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies",
+    // Live pending borrowing requests claim a specific copy. Keep other members' claims out of
+    // the choices so a staff issue cannot take a copy another member is waiting for, while
+    // honouring the target member's own claim first.
+    const now = new Date();
+    const pending = await tx
+      .select({ id: borrowRequests.id, userId: borrowRequests.userId, copyId: borrowRequests.copyId })
+      .from(borrowRequests)
+      .where(
+        and(
+          eq(borrowRequests.bookId, bookId),
+          eq(borrowRequests.status, "pending"),
+          gt(borrowRequests.expiresAt, now),
+        ),
       );
+    const pendingRequest = pending.find((r) => r.userId === userId);
+    const claimedByOthers = new Set(pending.filter((r) => r.userId !== userId).map((r) => r.copyId));
+    const selectable = free.filter((c) => !claimedByOthers.has(c.id));
+    if (selectable.length <= 0) {
+      throw new LibraryError(claimedByOthers.size > 0 && free.length > 0 ? "errors.reservedForOthers" : "errors.noCopies");
     }
-    let copy = free[0];
+    let copy = selectable[0];
+    if (pendingRequest) {
+      const claimed = selectable.find((c) => c.id === pendingRequest.copyId);
+      if (claimed) copy = claimed;
+    }
     if (barcode) {
       const wanted = barcode.trim().toUpperCase();
-      const match = free.find((c) => c.barcode.toUpperCase() === wanted);
+      const match = selectable.find((c) => c.barcode.toUpperCase() === wanted);
       if (!match) throw new LibraryError("errors.copyUnavailable", { barcode: wanted });
       copy = match;
     }
 
-    if (myReady) await tx.update(holds).set({ status: "fulfilled" }).where(eq(holds.id, myReady.id));
-    // A member borrowing directly leaves the queue.
+    // Borrowing leaves the waitlist; it grants no priority over the copy.
     await tx
       .update(holds)
       .set({ status: "fulfilled" })
-      .where(and(eq(holds.bookId, bookId), eq(holds.userId, userId), eq(holds.status, "waiting")));
+      .where(and(eq(holds.bookId, bookId), eq(holds.userId, userId), inArray(holds.status, ["waiting", "ready"])));
 
-    const now = new Date();
     const [loan] = await tx
       .insert(loans)
       .values({
-        libraryId,
         bookId,
         copyId: copy.id,
         userId,
@@ -462,7 +468,6 @@ export async function borrowBook({
       })
       .returning();
     await tx.insert(activity).values({
-      libraryId,
       actorId,
       action: "loan.borrow",
       bookId,
@@ -473,8 +478,79 @@ export async function borrowBook({
         barcode: copy.barcode,
       }),
     });
+    // A direct borrow or staff issue satisfies a live request on the same book.
+    if (pendingRequest) {
+      const [closed] = await tx
+        .update(borrowRequests)
+        .set({ status: "fulfilled", closedById: actorId, closedAt: now })
+        .where(and(eq(borrowRequests.id, pendingRequest.id), eq(borrowRequests.status, "pending")))
+        .returning({ id: borrowRequests.id });
+      if (closed) {
+        await tx.insert(activity).values({
+          actorId,
+          action: "loan.request.fulfilled",
+          bookId,
+          subjectUserId: userId,
+          ...activityText("loan.request.fulfilled", {
+            member: member.name ?? member.email,
+            title: book.title,
+            barcode: copy.barcode,
+          }),
+        });
+      }
+    }
     return { loan, barcode: copy.barcode, title: book.title, memberName: member.name ?? member.email };
   });
+}
+
+export type ReturnResult = {
+  title: string;
+  late: boolean;
+  fineCents: number;
+  currency: string;
+  memberName: string;
+};
+
+/** Shared return effects: close the loan, record condition, charge overdue fee, log and release holds. */
+export async function applyReturn(
+  tx: Executor,
+  loan: Loan & { user: User; copy: Copy },
+  lib: Library,
+  options: { actorId: string; title: string; condition?: CopyCondition },
+): Promise<ReturnResult> {
+  const now = new Date();
+  await tx.update(loans).set({ returnedAt: now }).where(eq(loans.id, loan.id));
+  if (options.condition && options.condition !== loan.copy.condition) {
+    await tx.update(copies).set({ condition: options.condition }).where(eq(copies.id, loan.copyId));
+  }
+  const late = loan.dueAt < now;
+  const fine = await chargeFine(tx, lib, {
+    userId: loan.userId,
+    loanId: loan.id,
+    amountCents: overdueFineCents(lib, loan.dueAt, now),
+    reason: "overdue",
+    about: stored("notify.fine.aboutLate", { title: options.title }),
+  });
+  await tx.insert(activity).values({
+    actorId: options.actorId,
+    action: "loan.return",
+    bookId: loan.bookId,
+    subjectUserId: loan.userId,
+    ...activityText(fine ? "activity.returnFine" : late ? "activity.returnLate" : "activity.return", {
+      member: loan.user.name ?? loan.user.email,
+      title: options.title,
+      barcode: loan.copy.barcode,
+      amount: fine ? money(fine.amountCents, lib) : null,
+    }),
+  });
+  await notifyWaitlistAvailability(tx, { bookId: loan.bookId, eventKey: `return:${loan.id}` });
+  return {
+    title: options.title,
+    late,
+    fineCents: fine?.amountCents ?? 0,
+    currency: lib.currency,
+    memberName: loan.user.name ?? loan.user.email,
+  };
 }
 
 /**
@@ -482,13 +558,11 @@ export async function borrowBook({
  * copy's condition at check-in.
  */
 export async function returnLoan({
-  libraryId,
   loanId,
   actorId,
   isStaff,
   condition,
 }: {
-  libraryId: string;
   loanId: string;
   actorId: string;
   isStaff: boolean;
@@ -496,46 +570,27 @@ export async function returnLoan({
 }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const loan = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
-    if (!loan || loan.libraryId !== libraryId) throw new LibraryError("errors.loanNotFound");
+    const initial = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
+    if (!initial) throw new LibraryError("errors.loanNotFound");
+    const book = await lockBook(tx, initial.bookId);
+    const [loan] = await tx.select().from(loans).where(eq(loans.id, loanId)).for("update");
+    if (!loan) throw new LibraryError("errors.loanNotFound");
     if (loan.returnedAt) throw new LibraryError("errors.alreadyReturned");
     if (!isStaff && loan.userId !== actorId) throw new LibraryError("errors.returnOwn");
-    const book = await lockBook(tx, libraryId, loan.bookId);
-    const lib = await getLibrary(tx, libraryId);
+    const lib = await requireLibrarySettings(tx);
 
-    const now = new Date();
-    await tx.update(loans).set({ returnedAt: now }).where(eq(loans.id, loanId));
-    if (isStaff && condition && condition !== loan.copy.condition) {
-      await tx.update(copies).set({ condition }).where(eq(copies.id, loan.copyId));
-    }
-    const late = loan.dueAt < now;
-    const fine = await chargeFine(tx, lib, {
-      userId: loan.userId,
-      loanId,
-      amountCents: overdueFineCents(lib, loan.dueAt, now),
-      reason: "overdue",
-      about: stored("notify.fine.aboutLate", { title: book.title }),
-    });
-    await tx.insert(activity).values({
-      libraryId,
+    const result = await applyReturn(tx, { ...loan, user: initial.user, copy: initial.copy }, lib, {
       actorId,
-      action: "loan.return",
-      bookId: loan.bookId,
-      subjectUserId: loan.userId,
-      ...activityText(fine ? "activity.returnFine" : late ? "activity.returnLate" : "activity.return", {
-        member: loan.user.name ?? loan.user.email,
-        title: book.title,
-        barcode: loan.copy.barcode,
-        amount: fine ? money(fine.amountCents, lib) : null,
-      }),
+      title: book.title,
+      condition: isStaff ? condition : undefined,
     });
-    await processHoldQueue(tx, loan.bookId);
-    return { title: book.title, late, fineCents: fine?.amountCents ?? 0, currency: lib.currency, memberName: loan.user.name ?? loan.user.email };
+    await closeReturnRequestForLoan(tx, { loanId, status: "confirmed", actorId, reason: null });
+    return result;
   });
 }
 
 /** Desk check-in: scan a copy's barcode instead of finding the loan. */
-export async function checkInByBarcode({ libraryId, barcode, actorId, condition }: { libraryId: string; barcode: string; actorId: string; condition?: CopyCondition }) {
+export async function checkInByBarcode({ barcode, actorId, condition }: { barcode: string; actorId: string; condition?: CopyCondition }) {
   const db = await getDb();
   const code = barcode.trim().toUpperCase();
   if (!code) throw new LibraryError("errors.barcodeRequired");
@@ -543,24 +598,24 @@ export async function checkInByBarcode({ libraryId, barcode, actorId, condition 
     .select({ loanId: loans.id })
     .from(loans)
     .innerJoin(copies, eq(copies.id, loans.copyId))
-    .where(and(eq(loans.libraryId, libraryId), sql`upper(${copies.barcode}) = ${code}`, isNull(loans.returnedAt)));
+    .where(and(sql`upper(${copies.barcode}) = ${code}`, isNull(loans.returnedAt)));
   if (!row) {
     const [exists] = await db
       .select({ id: copies.id })
       .from(copies)
       .innerJoin(books, eq(books.id, copies.bookId))
-      .where(and(eq(books.libraryId, libraryId), sql`upper(${copies.barcode}) = ${code}`));
+      .where(sql`upper(${copies.barcode}) = ${code}`);
     throw new LibraryError(exists ? "errors.copyNotOnLoan" : "errors.noSuchBarcode", { barcode: code });
   }
-  return returnLoan({ libraryId, loanId: row.loanId, actorId, isStaff: true, condition });
+  return returnLoan({ loanId: row.loanId, actorId, isStaff: true, condition });
 }
 
-export async function renewLoan({ libraryId, loanId, actorId, isStaff }: { libraryId: string; loanId: string; actorId: string; isStaff: boolean }) {
+export async function renewLoan({ loanId, actorId, isStaff }: { loanId: string; actorId: string; isStaff: boolean }) {
   const db = await getDb();
   const loan = await db.query.loans.findFirst({ where: eq(loans.id, loanId), with: { book: true } });
-  if (!loan || loan.returnedAt || loan.libraryId !== libraryId) throw new LibraryError("errors.loanNotFound");
+  if (!loan || loan.returnedAt) throw new LibraryError("errors.loanNotFound");
   if (!isStaff && loan.userId !== actorId) throw new LibraryError("errors.renewOwn");
-  const lib = await getLibrary(db, libraryId);
+  const lib = await requireLibrarySettings(db);
   if (loan.renewals >= lib.maxRenewals) throw new LibraryError("errors.renewLimit", { count: lib.maxRenewals });
   const waiting = await db.query.holds.findFirst({
     where: and(eq(holds.bookId, loan.bookId), eq(holds.status, "waiting")),
@@ -571,7 +626,6 @@ export async function renewLoan({ libraryId, loanId, actorId, isStaff }: { libra
   const dueAt = new Date(base + lib.loanDays * DAY);
   await db.update(loans).set({ dueAt, renewals: loan.renewals + 1 }).where(eq(loans.id, loanId));
   await db.insert(activity).values({
-    libraryId,
     actorId,
     action: "loan.renew",
     bookId: loan.bookId,
@@ -581,38 +635,59 @@ export async function renewLoan({ libraryId, loanId, actorId, isStaff }: { libra
   return { dueAt, title: loan.book.title };
 }
 
-/** Closes a loan whose copy never came back: the copy is marked lost and a fee is charged. */
-export async function markLoanLost({ libraryId, loanId, actorId }: { libraryId: string; loanId: string; actorId: string }) {
+/** Closes a loan whose copy never came back: the copy is marked lost and overdue plus lost fees are charged. */
+export async function markLoanLost({ loanId, actorId }: { loanId: string; actorId: string }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const loan = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
-    if (!loan || loan.libraryId !== libraryId || loan.returnedAt) throw new LibraryError("errors.loanNotFound");
-    const book = await lockBook(tx, libraryId, loan.bookId);
-    const lib = await getLibrary(tx, libraryId);
-    await tx.update(loans).set({ returnedAt: new Date() }).where(eq(loans.id, loanId));
+    const initial = await tx.query.loans.findFirst({ where: eq(loans.id, loanId), with: { user: true, copy: true } });
+    if (!initial) throw new LibraryError("errors.loanNotFound");
+    const book = await lockBook(tx, initial.bookId);
+    const [loan] = await tx.select().from(loans).where(eq(loans.id, loanId)).for("update");
+    if (!loan || loan.returnedAt) throw new LibraryError("errors.loanNotFound");
+    const lib = await requireLibrarySettings(tx);
+
+    const now = new Date();
+    await tx.update(loans).set({ returnedAt: now }).where(eq(loans.id, loanId));
     await tx.update(copies).set({ status: "lost" }).where(eq(copies.id, loan.copyId));
-    const fine = await chargeFine(tx, lib, {
+
+    const overdueCents = overdueFineCents(lib, loan.dueAt, now);
+    const overdueFine = await chargeFine(tx, lib, {
+      userId: loan.userId,
+      loanId,
+      amountCents: overdueCents,
+      reason: "overdue",
+      about: stored("notify.fine.aboutLate", { title: book.title }),
+    });
+    const lostFine = await chargeFine(tx, lib, {
       userId: loan.userId,
       loanId,
       amountCents: lib.lostItemFeeCents,
       reason: "lost",
-      note: loan.copy.barcode,
-      about: stored("notify.fine.aboutLost", { title: book.title, barcode: loan.copy.barcode }),
+      note: initial.copy.barcode,
+      about: stored("notify.fine.aboutLost", { title: book.title, barcode: initial.copy.barcode }),
     });
+    const feeCents = (overdueFine?.amountCents ?? 0) + (lostFine?.amountCents ?? 0);
+
     await tx.insert(activity).values({
-      libraryId,
       actorId,
       action: "copy.lost",
       bookId: loan.bookId,
       subjectUserId: loan.userId,
-      ...activityText(fine ? "activity.lostFee" : "activity.lost", {
-        member: loan.user.name ?? loan.user.email,
+      ...activityText(feeCents > 0 ? "activity.lostFee" : "activity.lost", {
+        member: initial.user.name ?? initial.user.email,
         title: book.title,
-        barcode: loan.copy.barcode,
-        amount: fine ? money(fine.amountCents, lib) : null,
+        barcode: initial.copy.barcode,
+        amount: feeCents > 0 ? money(feeCents, lib) : null,
       }),
     });
-    return { title: book.title, barcode: loan.copy.barcode, feeCents: fine?.amountCents ?? 0, currency: lib.currency };
+    await closeReturnRequestForLoan(tx, { loanId, status: "expired", actorId, reason: "lost" });
+    return {
+      title: book.title,
+      barcode: initial.copy.barcode,
+      feeCents,
+      overdueCents,
+      currency: lib.currency,
+    };
   });
 }
 
@@ -620,11 +695,11 @@ export async function markLoanLost({ libraryId, loanId, actorId }: { libraryId: 
 // Holds
 // ---------------------------------------------------------------------------
 
-export async function placeHold({ libraryId, bookId, userId }: { libraryId: string; bookId: string; userId: string }) {
+export async function placeHold({ bookId, userId }: { bookId: string; userId: string }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const book = await lockBook(tx, libraryId, bookId);
-    if (!(await membershipOf(tx, libraryId, userId))) throw new LibraryError("errors.youNotMember");
+    const book = await lockBook(tx, bookId);
+    if (!(await memberUser(tx, userId))) throw new LibraryError("errors.youNotMember");
     const existing = await tx.query.holds.findFirst({
       where: and(eq(holds.bookId, bookId), eq(holds.userId, userId), inArray(holds.status, ["waiting", "ready"])),
     });
@@ -634,17 +709,15 @@ export async function placeHold({ libraryId, bookId, userId }: { libraryId: stri
     });
     if (hasIt) throw new LibraryError("errors.alreadyHaveIt");
 
-    const [hold] = await tx.insert(holds).values({ libraryId, bookId, userId }).returning();
+    const [hold] = await tx.insert(holds).values({ bookId, userId }).returning();
     const member = await tx.query.users.findFirst({ where: eq(users.id, userId) });
     await tx.insert(activity).values({
-      libraryId,
       actorId: userId,
       action: "hold.place",
       bookId,
       subjectUserId: userId,
       ...activityText("activity.holdPlace", { member: member?.name ?? member?.email ?? "?", title: book.title }),
     });
-    await processHoldQueue(tx, bookId);
     // Compare inside SQL: Postgres keeps microseconds, a JavaScript Date only milliseconds.
     const position = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -660,13 +733,12 @@ export async function placeHold({ libraryId, bookId, userId }: { libraryId: stri
   });
 }
 
-export async function cancelHold({ libraryId, holdId, actorId, isStaff }: { libraryId: string; holdId: string; actorId: string; isStaff: boolean }) {
+export async function cancelHold({ holdId, actorId, isStaff }: { holdId: string; actorId: string; isStaff: boolean }) {
   const db = await getDb();
   const hold = await db.query.holds.findFirst({ where: eq(holds.id, holdId), with: { book: true } });
-  if (!hold || hold.libraryId !== libraryId || !["waiting", "ready"].includes(hold.status)) throw new LibraryError("errors.holdNotFound");
+  if (!hold || !["waiting", "ready"].includes(hold.status)) throw new LibraryError("errors.holdNotFound");
   if (!isStaff && hold.userId !== actorId) throw new LibraryError("errors.cancelOwn");
   await db.update(holds).set({ status: "cancelled" }).where(eq(holds.id, holdId));
-  await processHoldQueue(db, hold.bookId);
   return { title: hold.book.title };
 }
 
@@ -674,7 +746,7 @@ export async function cancelHold({ libraryId, holdId, actorId, isStaff }: { libr
 // Copies
 // ---------------------------------------------------------------------------
 
-/** Next free barcodes for a library, e.g. CEN-00071. Call inside a transaction that locks the library row. */
+/** Next free barcodes, e.g. CEN-00071. Call inside a transaction that locks the settings row. */
 async function nextBarcodes(tx: Executor, lib: Library, count: number) {
   const prefix = `${lib.code}-`;
   const [{ max }] = await tx
@@ -687,13 +759,11 @@ async function nextBarcodes(tx: Executor, lib: Library, count: number) {
 /** Adds copies with fresh barcodes. Pass `tx` to run inside an existing transaction (e.g. when creating a book). */
 export async function addCopies(
   {
-    libraryId,
     bookId,
     count,
     condition = "new",
     actorId,
   }: {
-    libraryId: string;
     bookId: string;
     count: number;
     condition?: CopyCondition;
@@ -703,9 +773,9 @@ export async function addCopies(
 ) {
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new LibraryError("errors.copyCount");
   const work = async (t: Executor) => {
-    await t.execute(sql`select id from libraries where id = ${libraryId} for update`);
-    const book = await lockBook(t, libraryId, bookId);
-    const lib = await getLibrary(t, libraryId);
+    const lib = await requireLibrarySettings(t);
+    await t.execute(sql`select id from libraries where id = ${lib.id} for update`);
+    const book = await lockBook(t, bookId);
     const barcodes = await nextBarcodes(t, lib, count);
     const created = await t
       .insert(copies)
@@ -713,7 +783,6 @@ export async function addCopies(
       .returning();
     if (actorId) {
       await t.insert(activity).values({
-        libraryId,
         actorId,
         action: "copy.add",
         bookId,
@@ -725,7 +794,7 @@ export async function addCopies(
         }),
       });
     }
-    await processHoldQueue(t, bookId); // new copies may serve the waitlist
+    await notifyWaitlistAvailability(t, { bookId, eventKey: `copies:${created[0].id}` });
     return { title: book.title, barcodes: created.map((c) => c.barcode) };
   };
   if (tx) return work(tx);
@@ -735,14 +804,12 @@ export async function addCopies(
 
 /** Change a copy's condition or status. Copies on loan can't be withdrawn (use "mark lost"). */
 export async function updateCopy({
-  libraryId,
   copyId,
   condition,
   status,
   note,
   actorId,
 }: {
-  libraryId: string;
   copyId: string;
   condition?: CopyCondition;
   status?: "active" | "lost" | "withdrawn";
@@ -752,8 +819,8 @@ export async function updateCopy({
   const db = await getDb();
   return db.transaction(async (tx) => {
     const copy = await tx.query.copies.findFirst({ where: eq(copies.id, copyId), with: { book: true } });
-    if (!copy || copy.book.libraryId !== libraryId) throw new LibraryError("errors.copyNotFound");
-    await lockBook(tx, libraryId, copy.bookId);
+    if (!copy) throw new LibraryError("errors.copyNotFound");
+    await lockBook(tx, copy.bookId);
     if (status && status !== "active" && status !== copy.status) {
       const onLoan = await tx.query.loans.findFirst({ where: and(eq(loans.copyId, copyId), isNull(loans.returnedAt)) });
       if (onLoan) throw new LibraryError("errors.copyOnLoan", { barcode: copy.barcode });
@@ -766,7 +833,6 @@ export async function updateCopy({
     await tx.update(copies).set(patch).where(eq(copies.id, copyId));
     const what = patch.status ?? (patch.condition ? ("condition" as const) : ("note" as const));
     await tx.insert(activity).values({
-      libraryId,
       actorId,
       action: "copy.update",
       bookId: copy.bookId,
@@ -776,7 +842,9 @@ export async function updateCopy({
         condition: keyParam(`conditions.${patch.condition ?? copy.condition}`),
       }),
     });
-    await processHoldQueue(tx, copy.bookId);
+    if (patch.status === "active" && copy.status !== "active") {
+      await notifyWaitlistAvailability(tx, { bookId: copy.bookId, eventKey: `copy:${copyId}:restored` });
+    }
     return { barcode: copy.barcode, title: copy.book.title, what };
   });
 }
@@ -786,13 +854,11 @@ export async function updateCopy({
 // ---------------------------------------------------------------------------
 
 export async function resolveFine({
-  libraryId,
   fineId,
   outcome,
   actorId,
   note,
 }: {
-  libraryId: string;
   fineId: string;
   outcome: "paid" | "waived";
   actorId: string;
@@ -800,16 +866,15 @@ export async function resolveFine({
 }) {
   const db = await getDb();
   const fine = await db.query.fines.findFirst({ where: eq(fines.id, fineId), with: { user: true } });
-  if (!fine || fine.libraryId !== libraryId) throw new LibraryError("errors.fineNotFound");
+  if (!fine) throw new LibraryError("errors.fineNotFound");
   if (fine.status !== "open") throw new LibraryError("errors.fineSettled");
-  const lib = await getLibrary(db, libraryId);
+  const lib = await requireLibrarySettings(db);
   await db
     .update(fines)
     .set({ status: outcome, resolvedAt: new Date(), resolvedById: actorId, note: note?.trim() || fine.note })
     .where(and(eq(fines.id, fineId), eq(fines.status, "open")));
   const amount = money(fine.amountCents, lib);
   await db.insert(activity).values({
-    libraryId,
     actorId,
     action: outcome === "paid" ? "fine.paid" : "fine.waived",
     subjectUserId: fine.userId,
@@ -824,14 +889,12 @@ export async function resolveFine({
 
 /** A manual charge at the desk, e.g. for a damaged book. */
 export async function addFine({
-  libraryId,
   userId,
   amountCents,
   reason,
   note,
   actorId,
 }: {
-  libraryId: string;
   userId: string;
   amountCents: number;
   reason: "damaged" | "lost" | "overdue";
@@ -840,13 +903,12 @@ export async function addFine({
 }) {
   if (!Number.isInteger(amountCents) || amountCents < 1 || amountCents > 100_000) throw new LibraryError("errors.fineAmount");
   const db = await getDb();
-  const member = await membershipOf(db, libraryId, userId);
+  const member = await memberUser(db, userId);
   if (!member) throw new LibraryError("errors.notMember");
-  const lib = await getLibrary(db, libraryId);
+  const lib = await requireLibrarySettings(db);
   const about = note?.trim() ? stored("notify.fine.aboutNote", { note: note.trim() }) : stored("notify.fine.aboutCharge");
   const fine = await chargeFine(db, lib, { userId, amountCents, reason, note, about });
   await db.insert(activity).values({
-    libraryId,
     actorId,
     action: "fine.add",
     subjectUserId: userId,

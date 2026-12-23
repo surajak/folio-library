@@ -22,6 +22,27 @@ const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1
 describe("translations", () => {
   const en = flatten(MESSAGES.en as unknown as Tree);
 
+  it("defines the invitation keys in English", () => {
+    const keys = [
+      "nav.invitations", "invitations.title", "invitations.email", "invitations.role",
+      "invitations.status", "invitations.expires", "invitations.create", "invitations.revoke",
+      "invitations.empty", "invitations.created", "invitations.revoked", "invitations.reissueHint",
+      "activity.userInvite", "activity.userInviteRevoke", "activity.userInviteClaim",
+      "errors.inviteExists", "errors.inviteNotFound",
+    ];
+    for (const key of keys) expect(Object.keys(en)).toContain(key);
+  });
+
+  it("defines invitation email keys in English", () => {
+    for (const key of [
+      "invitations.emailSubject", "invitations.emailPreview", "invitations.emailGreeting",
+      "invitations.emailIntro", "invitations.emailFactsLibrary", "invitations.emailFactsRole",
+      "invitations.emailFactsInviter", "invitations.emailFactsInvited", "invitations.emailFactsExpiry",
+      "invitations.emailJoin", "invitations.emailJoinNote", "invitations.emailExpiryNote",
+      "invitations.emailFooter",
+    ]) expect(translatorFor("en").has(key), key).toBe(true);
+  });
+
   for (const locale of LOCALES.filter((l) => l !== "en")) {
     it(`${locale} has every English message, with the same placeholders`, () => {
       const other = flatten(MESSAGES[locale] as unknown as Tree);
@@ -41,6 +62,20 @@ describe("translations", () => {
     });
   }
 
+  it("has no message key for library switching, multiple libraries or a library chooser", () => {
+    const bannedPrefixes = [
+      "shell.switchLibrary", "shell.yourLibraries", "shell.settingsAndNew",
+      "settings.libraries", "settings.current", "settings.openNew", "settings.newNamePlaceholder",
+      "settings.prefix", "settings.create", "catalog.chooseLibrary",
+    ];
+    for (const locale of LOCALES) {
+      for (const key of Object.keys(flatten(MESSAGES[locale] as unknown as Tree))) {
+        const isBanned = bannedPrefixes.some((prefix) => key === prefix || key.startsWith(`${prefix}.`));
+        expect(isBanned, `${locale}:${key}`).toBe(false);
+      }
+    }
+  });
+
   it("picks the visitor's language from Accept-Language", () => {
     expect(negotiateLocale("fr-CA,fr;q=0.9,en;q=0.8")).toBe("fr");
     expect(negotiateLocale("de-DE,de;q=0.9,it;q=0.5")).toBe("it");
@@ -56,22 +91,22 @@ describe("translations", () => {
     expect(en.t("loans.dueInDays", { count: 1 })).toBe("Due in 1 day");
     expect(en.t("loans.dueInDays", { count: 3 })).toBe("Due in 3 days");
     expect(fr.t("loans.dueInDays", { count: 3 })).toBe("À rendre dans 3 jours");
-    expect(fr.t("errors.finesBlock", { amount: { cents: 575, currency: "EUR" } })).toMatch(/5,75\s€/);
-    expect(en.money(575, "USD")).toBe("$5.75");
+    expect(fr.t("errors.finesBlock", { amount: { cents: 575, currency: "INR" } })).toMatch(/₹5\.75/);
+    expect(en.money(575)).toBe("₹5.75");
     expect(es.date(new Date("2026-03-05T12:00:00Z"), "short", "UTC")).toMatch(/5 mar/);
     expect(translatorFor("it").relative(Date.now() - 5 * 86_400_000)).toBe("5 giorni fa");
   });
 
   it("fills placeholders with React elements in rich text", () => {
-    const html = renderToStaticMarkup(createElement("p", null, translatorFor("en").rich("dashboard.blocked", { amount: createElement("strong", null, "$6.00") })));
-    expect(html).toBe("<p>You owe <strong>$6.00</strong> in fines. Borrowing is paused until it&#x27;s settled at the desk.</p>");
+    const html = renderToStaticMarkup(createElement("p", null, translatorFor("en").rich("dashboard.blocked", { amount: createElement("strong", null, "₹6.00") })));
+    expect(html).toBe("<p>You owe <strong>₹6.00</strong> in fines. Borrowing is paused until it&#x27;s settled at the desk.</p>");
   });
 
   it("stores database text as keys and shows it in the reader's language", () => {
-    const text = stored("notify.holdReady.body", { library: "Central", date: new Date("2026-03-05T12:00:00Z") });
+    const text = stored("notify.holdReady.body", { library: "Central" });
     expect(JSON.parse(JSON.stringify(text))).toEqual(text); // survives jsonb
-    expect(english(text)).toBe("A copy is on the reserve shelf at Central until Mar 5.");
-    expect(renderStored(translatorFor("fr"), text, "fallback")).toContain("jusqu'au 5 mars");
+    expect(english(text)).toBe("A copy of “{title}” is back at Central. Borrow it from the book page.");
+    expect(renderStored(translatorFor("fr"), text, "fallback")).toContain("depuis la fiche du livre");
     expect(renderStored(translatorFor("fr"), null, "old English text")).toBe("old English text");
   });
 

@@ -14,9 +14,10 @@ import {
 import type { StoredText } from "../../i18n/stored";
 
 export const roleEnum = pgEnum("role", ["admin", "librarian", "member"]);
+export const invitationStatus = pgEnum("invitation_status", ["active", "claimed", "revoked"]);
 export const holdStatusEnum = pgEnum("hold_status", [
   "waiting", // in the queue
-  "ready", // a copy is reserved for this member
+  "ready", // legacy: a copy was once reserved; now display-only and never blocks borrowing
   "fulfilled", // member borrowed the reserved copy
   "cancelled",
   "expired",
@@ -29,15 +30,31 @@ export const copyStatusEnum = pgEnum("copy_status", [
 ]);
 export const fineReasonEnum = pgEnum("fine_reason", ["overdue", "lost", "damaged"]);
 export const fineStatusEnum = pgEnum("fine_status", ["open", "paid", "waived"]);
-export const notificationKindEnum = pgEnum("notification_kind", ["due_soon", "overdue", "hold_ready", "fine"]);
+export const notificationKindEnum = pgEnum("notification_kind", [
+  "due_soon",
+  "overdue",
+  "hold_ready",
+  "fine",
+  "request_fulfilled",
+  "request_withdrawn",
+  "request_expired",
+  "return_confirmed",
+  "return_withdrawn",
+  "return_expired",
+]);
+export const borrowRequestStatus = pgEnum("borrow_request_status", [
+  "pending",
+  "fulfilled",
+  "withdrawn",
+  "expired",
+]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
 /**
- * A library (tenant). Every catalogue, loan, hold, fine and log entry belongs to one,
- * and each library sets its own circulation rules.
+ * The single retained settings row stores library identity and circulation rules.
  */
 export const libraries = pgTable("libraries", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -50,14 +67,19 @@ export const libraries = pgTable("libraries", {
   maxLoans: integer("max_loans").notNull().default(5),
   maxRenewals: integer("max_renewals").notNull().default(2),
   holdPickupDays: integer("hold_pickup_days").notNull().default(3),
-  /** Fines are stored in cents to avoid floating-point money. 0 turns fines off. */
-  finePerDayCents: integer("fine_per_day_cents").notNull().default(25),
+  /**
+   * Money is stored as integer minor units to avoid floating-point arithmetic. The column
+   * names say "cents" for historical reasons; the unit is now paise, so 2500 is ₹25.00.
+   * 0 turns fines off.
+   */
+  finePerDayCents: integer("fine_per_day_cents").notNull().default(2500),
   fineGraceDays: integer("fine_grace_days").notNull().default(0),
-  maxFineCents: integer("max_fine_cents").notNull().default(1000),
-  lostItemFeeCents: integer("lost_item_fee_cents").notNull().default(2000),
+  maxFineCents: integer("max_fine_cents").notNull().default(100000),
+  lostItemFeeCents: integer("lost_item_fee_cents").notNull().default(200000),
   /** Members can't borrow while they owe at least this much. 0 = never block. */
-  blockAtCents: integer("block_at_cents").notNull().default(500),
-  currency: text("currency").notNull().default("USD"),
+  blockAtCents: integer("block_at_cents").notNull().default(50000),
+  /** Indian Rupees only. Validation rejects any other code before it reaches the database. */
+  currency: text("currency").notNull().default("INR"),
   ...timestamps,
 });
 
@@ -66,35 +88,42 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name"),
   image: text("image"),
+  /** Nullable global role. Null means no app access. */
+  role: roleEnum("role"),
   isDemo: boolean("is_demo").notNull().default(false),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   ...timestamps,
 });
 
-/** A person's role in one library. The same account can be a librarian here and a member there. */
-export const memberships = pgTable(
-  "memberships",
+/** A single-use, expiring grant of a library role to an email address. */
+export const invitations = pgTable(
+  "invitations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
-    userId: uuid("user_id")
+    email: text("email").notNull(),
+    role: roleEnum("role").notNull().default("member"),
+    status: invitationStatus("status").notNull().default("active"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    role: roleEnum("role").notNull().default("member"),
+    claimedBy: uuid("claimed_by").references(() => users.id, { onDelete: "set null" }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
     ...timestamps,
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("memberships_library_user_idx").on(t.libraryId, t.userId), index("memberships_user_idx").on(t.userId)],
+  (t) => [
+    uniqueIndex("invitations_active_email_idx")
+      .on(t.email)
+      .where(sql`${t.status} = 'active'`),
+    index("invitations_email_idx").on(t.email),
+  ],
 );
 
 export const books = pgTable(
   "books",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     author: text("author").notNull(),
     isbn: text("isbn"),
@@ -113,7 +142,6 @@ export const books = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index("books_library_idx").on(t.libraryId),
     index("books_title_idx").on(t.title),
     index("books_author_idx").on(t.author),
   ],
@@ -141,9 +169,6 @@ export const loans = pgTable(
   "loans",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
@@ -160,7 +185,6 @@ export const loans = pgTable(
     renewals: integer("renewals").notNull().default(0),
   },
   (t) => [
-    index("loans_library_idx").on(t.libraryId),
     index("loans_book_idx").on(t.bookId),
     index("loans_copy_idx").on(t.copyId),
     index("loans_user_idx").on(t.userId),
@@ -172,9 +196,6 @@ export const holds = pgTable(
   "holds",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
@@ -186,16 +207,79 @@ export const holds = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index("holds_book_idx").on(t.bookId, t.status), index("holds_library_idx").on(t.libraryId)],
+  (t) => [index("holds_book_idx").on(t.bookId, t.status)],
+);
+
+export const borrowRequests = pgTable(
+  "borrow_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    copyId: uuid("copy_id")
+      .notNull()
+      .references(() => copies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestedDays: integer("requested_days").notNull(),
+    status: borrowRequestStatus("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    closedById: uuid("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closeReason: text("close_reason"),
+  },
+  (t) => [
+    index("borrow_requests_book_status_idx").on(t.bookId, t.status),
+    index("borrow_requests_user_status_idx").on(t.userId, t.status),
+    index("borrow_requests_copy_status_idx").on(t.copyId, t.status),
+  ],
+);
+
+export const returnRequestStatus = pgEnum("return_request_status", [
+  "pending",
+  "confirmed",
+  "withdrawn",
+  "expired",
+]);
+
+export const returnRequests = pgTable(
+  "return_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    loanId: uuid("loan_id")
+      .notNull()
+      .references(() => loans.id, { onDelete: "cascade" }),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    copyId: uuid("copy_id")
+      .notNull()
+      .references(() => copies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: returnRequestStatus("status").notNull().default("pending"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedById: uuid("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+    closeReason: text("close_reason"),
+  },
+  (t) => [
+    index("return_requests_loan_status_idx").on(t.loanId, t.status),
+    index("return_requests_user_requested_idx").on(t.userId, t.requestedAt),
+    index("return_requests_status_expires_idx").on(t.status, t.expiresAt),
+    uniqueIndex("return_requests_one_pending_per_loan_idx").on(t.loanId).where(sql`${t.status} = 'pending'`),
+  ],
 );
 
 export const fines = pgTable(
   "fines",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -208,7 +292,7 @@ export const fines = pgTable(
     resolvedById: uuid("resolved_by_id").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [index("fines_library_status_idx").on(t.libraryId, t.status), index("fines_user_idx").on(t.userId)],
+  (t) => [index("fines_user_idx").on(t.userId)],
 );
 
 export const notifications = pgTable(
@@ -218,9 +302,6 @@ export const notifications = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     kind: notificationKindEnum("kind").notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
@@ -257,9 +338,6 @@ export const activity = pgTable(
   "activity",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    libraryId: uuid("library_id")
-      .notNull()
-      .references(() => libraries.id, { onDelete: "cascade" }),
     actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
     action: text("action").notNull(),
     bookId: uuid("book_id").references(() => books.id, { onDelete: "set null" }),
@@ -269,38 +347,33 @@ export const activity = pgTable(
     i18n: jsonb("i18n").$type<StoredText>(),
     ...timestamps,
   },
-  (t) => [index("activity_created_idx").on(t.createdAt), index("activity_library_idx").on(t.libraryId)],
+  (t) => [index("activity_created_idx").on(t.createdAt)],
 );
 
 export const librariesRelations = relations(libraries, ({ many }) => ({
-  memberships: many(memberships),
   books: many(books),
 }));
 
 export const usersRelations = relations(users, ({ many }) => ({
-  memberships: many(memberships),
   loans: many(loans),
   holds: many(holds),
+  borrowRequests: many(borrowRequests),
   reviews: many(reviews),
   fines: many(fines),
 }));
 
-export const membershipsRelations = relations(memberships, ({ one }) => ({
-  library: one(libraries, { fields: [memberships.libraryId], references: [libraries.id] }),
-  user: one(users, { fields: [memberships.userId], references: [users.id] }),
-}));
-
-export const booksRelations = relations(books, ({ one, many }) => ({
-  library: one(libraries, { fields: [books.libraryId], references: [libraries.id] }),
+export const booksRelations = relations(books, ({ many }) => ({
   copies: many(copies),
   loans: many(loans),
   holds: many(holds),
+  borrowRequests: many(borrowRequests),
   reviews: many(reviews),
 }));
 
 export const copiesRelations = relations(copies, ({ one, many }) => ({
   book: one(books, { fields: [copies.bookId], references: [books.id] }),
   loans: many(loans),
+  borrowRequests: many(borrowRequests),
 }));
 
 export const loansRelations = relations(loans, ({ one }) => ({
@@ -312,6 +385,13 @@ export const loansRelations = relations(loans, ({ one }) => ({
 export const holdsRelations = relations(holds, ({ one }) => ({
   book: one(books, { fields: [holds.bookId], references: [books.id] }),
   user: one(users, { fields: [holds.userId], references: [users.id] }),
+}));
+
+export const borrowRequestsRelations = relations(borrowRequests, ({ one }) => ({
+  book: one(books, { fields: [borrowRequests.bookId], references: [books.id] }),
+  copy: one(copies, { fields: [borrowRequests.copyId], references: [copies.id] }),
+  user: one(users, { fields: [borrowRequests.userId], references: [users.id] }),
+  closedBy: one(users, { fields: [borrowRequests.closedById], references: [users.id] }),
 }));
 
 export const finesRelations = relations(fines, ({ one }) => ({
@@ -336,12 +416,17 @@ export const activityRelations = relations(activity, ({ one }) => ({
 export type Library = typeof libraries.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Role = (typeof roleEnum.enumValues)[number];
+export type Invitation = typeof invitations.$inferSelect;
+export type InvitationStatus = (typeof invitationStatus.enumValues)[number];
 export type Book = typeof books.$inferSelect;
 export type NewBook = typeof books.$inferInsert;
 export type Copy = typeof copies.$inferSelect;
 export type CopyCondition = (typeof copyConditionEnum.enumValues)[number];
 export type Loan = typeof loans.$inferSelect;
 export type Hold = typeof holds.$inferSelect;
+export type BorrowRequest = typeof borrowRequests.$inferSelect;
+export type BorrowRequestStatus = (typeof borrowRequestStatus.enumValues)[number];
+export type ReturnRequest = typeof returnRequests.$inferSelect;
 export type Fine = typeof fines.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type Review = typeof reviews.$inferSelect;

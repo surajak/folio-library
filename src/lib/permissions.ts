@@ -1,9 +1,8 @@
 import type { Role } from "@/lib/db/schema";
 
 /**
- * Role-based access control. Roles are per library (see `memberships`), and every server
- * action and protected page checks one of these permissions against the role in the
- * current library, so the UI hiding a button is never the only line of defence.
+ * Role-based access control. Every server action and protected page checks permissions
+ * against the role on the user row, so the UI hiding a button is never the only line of defence.
  */
 export const PERMISSIONS = {
   "books:manage": ["admin", "librarian"], // add / edit / delete / import books, manage copies

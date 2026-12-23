@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { copies, holds, notifications, reviews } from "@/lib/db/schema";
+import { borrowRequests, copies, fines, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
 import {
   addCopies,
   addFine,
@@ -11,18 +11,27 @@ import {
   getBalance,
   getBook,
   markLoanLost,
+  notifyWaitlistAvailability,
   placeHold,
-  processHoldQueue,
   renewLoan,
   resolveFine,
   returnLoan,
   searchBooks,
   updateCopy,
 } from "@/lib/library";
+import {
+  checkoutBorrowRequest,
+  createBorrowRequest,
+  expireLapsedRequests,
+  withdrawBorrowRequest,
+} from "@/lib/borrow-requests";
+import { createReturnRequest } from "@/lib/return-requests";
 import { generateReminders } from "@/lib/reminders";
 import { DAY, makeBook, makeHold, makeLibrary, makeLoan, makeUser, openLoans, resetDb } from "./helpers/db";
 import type { DB } from "@/lib/db/client";
 import type { Library } from "@/lib/db/schema";
+import { updateLibrarySettings } from "@/lib/actions/library";
+import { authorize, type CurrentUser } from "@/lib/session";
 
 // Point the library code at a fresh in-memory Postgres instead of the app database.
 vi.mock("@/lib/db/client", async () => {
@@ -30,9 +39,12 @@ vi.mock("@/lib/db/client", async () => {
   const db = createTestDb();
   return { getDb: () => db };
 });
+vi.mock("@/lib/session", () => ({ authorize: vi.fn() }));
+vi.mock("@/i18n/server", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 let db: DB;
-let lib: Library; // default rules: 14 days, 5 books, 2 renewals, 3-day pickup, $0.25/day, cap $10, block at $5
+let lib: Library; // default rules: 14 days, 5 books, 2 renewals, 3-day pickup, ₹25/day, cap ₹1,000, block at ₹500
 
 beforeAll(async () => {
   db = await getDb();
@@ -48,18 +60,29 @@ async function holdStatus(holdId: string) {
   return hold?.status;
 }
 
-async function available(bookId: string, libraryId = lib.id) {
-  const [book] = await searchBooks({ libraryId, q: "", sort: "title" }).then((list) => list.filter((b) => b.id === bookId));
+async function available(bookId: string) {
+  const [book] = await searchBooks({ q: "", sort: "title" }).then((list) => list.filter((b) => b.id === bookId));
   return book.available;
 }
 
-const borrow = (bookId: string, userId: string, extra: { actorId?: string; barcode?: string; libraryId?: string } = {}) =>
-  borrowBook({ libraryId: extra.libraryId ?? lib.id, bookId, userId, actorId: extra.actorId ?? userId, barcode: extra.barcode });
+const borrow = (bookId: string, userId: string, extra: { actorId?: string; barcode?: string } = {}) =>
+  borrowBook({ bookId, userId, actorId: extra.actorId ?? userId, barcode: extra.barcode });
 
 describe("borrowing", () => {
+  it("borrows without a library id and keeps the loan limit", async () => {
+    await db.update(libraries).set({ maxLoans: 1 }).where(eq(libraries.id, lib.id));
+    const member = await makeUser(db);
+    const first = await makeBook(db);
+    const second = await makeBook(db);
+
+    await borrowBook({ bookId: first.id, userId: member.id, actorId: member.id });
+
+    await expect(borrowBook({ bookId: second.id, userId: member.id, actorId: member.id })).rejects.toThrow(/Loan limit reached/);
+  });
+
   it("lends a copy for the library's loan period and reduces availability", async () => {
-    const member = await makeUser(db, lib.id);
-    const book = await makeBook(db, lib.id, 2);
+    const member = await makeUser(db);
+    const book = await makeBook(db, 2);
 
     const before = Date.now();
     const { loan, barcode } = await borrow(book.id, member.id);
@@ -72,20 +95,20 @@ describe("borrowing", () => {
     expect(await available(book.id)).toBe(1);
   });
 
-  it("uses each library's own rules", async () => {
-    const riverside = await makeLibrary(db, { loanDays: 21, maxLoans: 1 });
-    const member = await makeUser(db, riverside.id);
-    const [a, b] = [await makeBook(db, riverside.id), await makeBook(db, riverside.id)];
+  it("uses current circulation settings for loan limits", async () => {
+    await db.update(libraries).set({ loanDays: 21, maxLoans: 1 }).where(eq(libraries.id, lib.id));
+    const member = await makeUser(db);
+    const [a, b] = [await makeBook(db), await makeBook(db)];
 
-    const { loan } = await borrow(a.id, member.id, { libraryId: riverside.id });
+    const { loan } = await borrow(a.id, member.id);
     expect(Math.round((loan.dueAt.getTime() - loan.borrowedAt.getTime()) / DAY)).toBe(21);
-    await expect(borrow(b.id, member.id, { libraryId: riverside.id })).rejects.toThrow(/Loan limit reached \(1 book at a time\)/);
+    await expect(borrow(b.id, member.id)).rejects.toThrow(/Loan limit reached \(1 book at a time\)/);
   });
 
   it("records the librarian and the exact copy when staff check a book out", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const book = await makeBook(db, lib.id, 3);
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 3);
     const all = await db.query.copies.findMany({ where: eq(copies.bookId, book.id) });
 
     const { loan, barcode } = await borrow(book.id, member.id, { actorId: librarian.id, barcode: all[2].barcode.toLowerCase() });
@@ -96,8 +119,8 @@ describe("borrowing", () => {
   });
 
   it("never lends a withdrawn or lost copy", async () => {
-    const member = await makeUser(db, lib.id);
-    const book = await makeBook(db, lib.id, 2);
+    const member = await makeUser(db);
+    const book = await makeBook(db, 2);
     const all = await db.query.copies.findMany({ where: eq(copies.bookId, book.id) });
     await db.update(copies).set({ status: "withdrawn" }).where(eq(copies.id, all[0].id));
     await db.update(copies).set({ status: "lost" }).where(eq(copies.id, all[1].id));
@@ -107,55 +130,57 @@ describe("borrowing", () => {
   });
 
   it("refuses when every copy is on loan", async () => {
-    const [a, b] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
+    const [a, b] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
     await borrow(book.id, a.id);
 
     await expect(borrow(book.id, b.id)).rejects.toThrow(/No copies available/);
   });
 
   it("refuses a second copy of a book the member already has", async () => {
-    const member = await makeUser(db, lib.id);
-    const book = await makeBook(db, lib.id, 3);
+    const member = await makeUser(db);
+    const book = await makeBook(db, 3);
     await borrow(book.id, member.id);
 
     await expect(borrow(book.id, member.id)).rejects.toThrow(/already have this book/);
   });
 
   it("enforces the loan limit", async () => {
-    const member = await makeUser(db, lib.id);
-    for (let i = 0; i < lib.maxLoans; i++) await borrow((await makeBook(db, lib.id)).id, member.id);
+    const member = await makeUser(db);
+    for (let i = 0; i < lib.maxLoans; i++) await borrow((await makeBook(db)).id, member.id);
 
-    await expect(borrow((await makeBook(db, lib.id)).id, member.id)).rejects.toThrow(/Loan limit reached/);
+    await expect(borrow((await makeBook(db)).id, member.id)).rejects.toThrow(/Loan limit reached/);
   });
 
   it("blocks new loans while the member has an overdue book", async () => {
-    const member = await makeUser(db, lib.id);
-    await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -3);
-    const book = await makeBook(db, lib.id);
+    const member = await makeUser(db);
+    await makeLoan(db, (await makeBook(db)).id, member.id, -3);
+    const book = await makeBook(db);
 
     await expect(borrow(book.id, member.id)).rejects.toThrow(/overdue/);
     expect(await openLoans(db, book.id)).toHaveLength(0);
   });
 
   it("blocks new loans while unpaid fines reach the library's limit", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const book = await makeBook(db, lib.id);
-    await addFine({ libraryId: lib.id, userId: member.id, amountCents: lib.blockAtCents - 1, reason: "damaged", actorId: librarian.id });
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db);
+    await addFine({ userId: member.id, amountCents: lib.blockAtCents - 1, reason: "damaged", actorId: librarian.id });
     const { loan } = await borrow(book.id, member.id); // just under the limit: fine
-    await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
+    await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
-    const { fine } = await addFine({ libraryId: lib.id, userId: member.id, amountCents: 1, reason: "damaged", actorId: librarian.id });
-    await expect(borrow(book.id, member.id)).rejects.toThrow(/Unpaid fines of \$5\.00/);
+    const { fine } = await addFine({ userId: member.id, amountCents: 1, reason: "damaged", actorId: librarian.id });
+    await expect(borrow(book.id, member.id)).rejects.toThrow(
+      new RegExp(`Unpaid fines of ₹${(lib.blockAtCents / 100).toFixed(2)}`),
+    );
 
-    await resolveFine({ libraryId: lib.id, fineId: fine!.id, outcome: "paid", actorId: librarian.id });
+    await resolveFine({ fineId: fine!.id, outcome: "paid", actorId: librarian.id });
     await expect(borrow(book.id, member.id)).resolves.toBeTruthy();
   });
 
   it("never lends the last copy twice when two requests arrive together", async () => {
-    const [a, b] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
+    const [a, b] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
 
     const results = await Promise.allSettled([borrow(book.id, a.id), borrow(book.id, b.id)]);
 
@@ -165,12 +190,21 @@ describe("borrowing", () => {
 });
 
 describe("returning and fines", () => {
+  it("returns a loan without a library id and still charges late fines", async () => {
+    const member = await makeUser(db);
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id, -3);
+
+    const result = await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
+
+    expect(result).toMatchObject({ late: true, fineCents: 3 * lib.finePerDayCents });
+  });
+
   it("closes the loan and frees the copy, with no fee when on time", async () => {
-    const member = await makeUser(db, lib.id);
-    const book = await makeBook(db, lib.id);
+    const member = await makeUser(db);
+    const book = await makeBook(db);
     const { loan } = await borrow(book.id, member.id);
 
-    const result = await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
+    const result = await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
     expect(result).toMatchObject({ late: false, fineCents: 0 });
     expect(await openLoans(db, book.id)).toHaveLength(0);
@@ -178,254 +212,611 @@ describe("returning and fines", () => {
   });
 
   it("charges a late fee per calendar day and notifies the member", async () => {
-    const member = await makeUser(db, lib.id);
-    const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -3);
+    const member = await makeUser(db);
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id, -3);
 
-    const result = await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
+    const result = await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
-    expect(result).toMatchObject({ late: true, fineCents: 3 * lib.finePerDayCents });
-    expect(await getBalance(db, lib.id, member.id)).toBe(75);
+    const fine = 3 * lib.finePerDayCents;
+    expect(result).toMatchObject({ late: true, fineCents: fine });
+    expect(await getBalance(db, member.id)).toBe(fine);
     const note = await db.query.notifications.findFirst({ where: and(eq(notifications.userId, member.id), eq(notifications.kind, "fine")) });
-    expect(note?.title).toBe("$0.75 late fee");
+    expect(note?.title).toBe(`₹${(fine / 100).toFixed(2)} late fee`);
   });
 
   it("applies the grace period and the cap", async () => {
-    const strict = await makeLibrary(db, { finePerDayCents: 100, fineGraceDays: 2, maxFineCents: 500 });
-    const member = await makeUser(db, strict.id);
-    const twoLate = await makeLoan(db, strict.id, (await makeBook(db, strict.id)).id, member.id, -2);
-    const monthLate = await makeLoan(db, strict.id, (await makeBook(db, strict.id)).id, member.id, -30);
+    await db.update(libraries).set({ finePerDayCents: 100, fineGraceDays: 2, maxFineCents: 500 }).where(eq(libraries.id, lib.id));
+    const member = await makeUser(db);
+    const twoLate = await makeLoan(db, (await makeBook(db)).id, member.id, -2);
+    const monthLate = await makeLoan(db, (await makeBook(db)).id, member.id, -30);
 
-    expect((await returnLoan({ libraryId: strict.id, loanId: twoLate.id, actorId: member.id, isStaff: false })).fineCents).toBe(0);
-    expect((await returnLoan({ libraryId: strict.id, loanId: monthLate.id, actorId: member.id, isStaff: false })).fineCents).toBe(500);
+    expect((await returnLoan({ loanId: twoLate.id, actorId: member.id, isStaff: false })).fineCents).toBe(0);
+    expect((await returnLoan({ loanId: monthLate.id, actorId: member.id, isStaff: false })).fineCents).toBe(500);
   });
 
   it("checks in by barcode and records the copy's condition", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const book = await makeBook(db, lib.id);
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db);
     const { barcode } = await borrow(book.id, member.id);
 
-    await checkInByBarcode({ libraryId: lib.id, barcode: barcode.toLowerCase(), actorId: librarian.id, condition: "damaged" });
+    await checkInByBarcode({ barcode: barcode.toLowerCase(), actorId: librarian.id, condition: "damaged" });
 
     const copy = await db.query.copies.findFirst({ where: eq(copies.barcode, barcode) });
     expect(copy?.condition).toBe("damaged");
-    await expect(checkInByBarcode({ libraryId: lib.id, barcode, actorId: librarian.id })).rejects.toThrow(/isn't on loan/);
-    await expect(checkInByBarcode({ libraryId: lib.id, barcode: "NOPE-1", actorId: librarian.id })).rejects.toThrow(/No copy with barcode/);
+    await expect(checkInByBarcode({ barcode, actorId: librarian.id })).rejects.toThrow(/isn't on loan/);
+    await expect(checkInByBarcode({ barcode: "NOPE-1", actorId: librarian.id })).rejects.toThrow(/No copy with barcode/);
   });
 
   it("refuses to return the same loan twice", async () => {
-    const member = await makeUser(db, lib.id);
-    const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id);
-    await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
+    const member = await makeUser(db);
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id);
+    await returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
-    await expect(returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false })).rejects.toThrow(/already returned/);
+    await expect(returnLoan({ loanId: loan.id, actorId: member.id, isStaff: false })).rejects.toThrow(/already returned/);
   });
 
   it("lets members return only their own books, and staff return anyone's", async () => {
-    const [owner, other] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, owner.id);
+    const [owner, other] = [await makeUser(db), await makeUser(db)];
+    const librarian = await makeUser(db, "librarian");
+    const loan = await makeLoan(db, (await makeBook(db)).id, owner.id);
 
-    await expect(returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: other.id, isStaff: false })).rejects.toThrow(/your own books/);
-    await expect(returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: librarian.id, isStaff: true })).resolves.toBeTruthy();
+    await expect(returnLoan({ loanId: loan.id, actorId: other.id, isStaff: false })).rejects.toThrow(/your own books/);
+    await expect(returnLoan({ loanId: loan.id, actorId: librarian.id, isStaff: true })).resolves.toBeTruthy();
+  });
+
+  it("returnLoan closes a pending return request as confirmed", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    await returnLoan({ loanId: loan.id, actorId: librarian.id, isStaff: true });
+
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "confirmed",
+      closedById: librarian.id,
+    });
+    expect((await db.query.loans.findFirst({ where: eq(loans.id, loan.id) }))?.returnedAt).toBeInstanceOf(Date);
+    await expect(returnLoan({ loanId: loan.id, actorId: librarian.id, isStaff: true })).rejects.toThrow(/already returned/);
+  });
+
+  it("checkInByBarcode closes a pending return request as confirmed", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    const copy = await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) });
+
+    await checkInByBarcode({ barcode: copy!.barcode, actorId: librarian.id });
+
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "confirmed",
+      closedById: librarian.id,
+    });
   });
 
   it("settles a fine only once", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const { fine } = await addFine({ libraryId: lib.id, userId: member.id, amountCents: 300, reason: "damaged", actorId: librarian.id });
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const { fine } = await addFine({ userId: member.id, amountCents: 300, reason: "damaged", actorId: librarian.id });
 
-    await resolveFine({ libraryId: lib.id, fineId: fine!.id, outcome: "waived", actorId: librarian.id });
+    await resolveFine({ fineId: fine!.id, outcome: "waived", actorId: librarian.id });
 
-    expect(await getBalance(db, lib.id, member.id)).toBe(0);
-    await expect(resolveFine({ libraryId: lib.id, fineId: fine!.id, outcome: "paid", actorId: librarian.id })).rejects.toThrow(/already settled/);
+    expect(await getBalance(db, member.id)).toBe(0);
+    await expect(resolveFine({ fineId: fine!.id, outcome: "paid", actorId: librarian.id })).rejects.toThrow(/already settled/);
   });
 });
 
 describe("copies", () => {
   it("gives new copies the next barcodes in the library's sequence", async () => {
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const book = await makeBook(db, lib.id, 0);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 0);
 
-    const first = await addCopies({ libraryId: lib.id, bookId: book.id, count: 2, actorId: librarian.id });
-    const second = await addCopies({ libraryId: lib.id, bookId: book.id, count: 1, actorId: librarian.id });
+    const first = await addCopies({ bookId: book.id, count: 2, actorId: librarian.id });
+    const second = await addCopies({ bookId: book.id, count: 1, actorId: librarian.id });
 
     expect(first.barcodes).toEqual([`${lib.code}-00001`, `${lib.code}-00002`]);
     expect(second.barcodes).toEqual([`${lib.code}-00003`]);
     expect(await available(book.id)).toBe(3);
   });
 
-  it("new copies go straight to the waitlist", async () => {
-    const [reader, waiter] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    await makeLoan(db, lib.id, book.id, reader.id);
-    const hold = await makeHold(db, lib.id, book.id, waiter.id, 5);
+  it("new copies notify the waitlist instead of reserving a copy", async () => {
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    await makeLoan(db, book.id, reader.id);
+    const hold = await makeHold(db, book.id, waiter.id, 5);
 
-    await addCopies({ libraryId: lib.id, bookId: book.id, count: 1, actorId: null });
+    await addCopies({ bookId: book.id, count: 1, actorId: null });
 
-    expect(await holdStatus(hold.id)).toBe("ready");
+    expect(await holdStatus(hold.id)).toBe("waiting");
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, waiter.id));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].dedupeKey).toMatch(new RegExp(`^hold_available:${hold.id}:copies:`));
   });
 
   it("can't withdraw a copy that is on loan", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const book = await makeBook(db, lib.id);
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db);
     const { loan } = await borrow(book.id, member.id);
 
-    await expect(updateCopy({ libraryId: lib.id, copyId: loan.copyId, status: "withdrawn", actorId: librarian.id })).rejects.toThrow(/is on loan/);
+    await expect(updateCopy({ copyId: loan.copyId, status: "withdrawn", actorId: librarian.id })).rejects.toThrow(/is on loan/);
   });
 
   it("marking a loan lost closes it, retires the copy and charges the lost-item fee", async () => {
-    const member = await makeUser(db, lib.id);
-    const librarian = await makeUser(db, lib.id, "librarian");
-    const book = await makeBook(db, lib.id, 2);
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
     const { loan } = await borrow(book.id, member.id);
 
-    const res = await markLoanLost({ libraryId: lib.id, loanId: loan.id, actorId: librarian.id });
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
 
     expect(res.feeCents).toBe(lib.lostItemFeeCents);
+    expect(res.overdueCents).toBe(0);
     expect((await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) }))?.status).toBe("lost");
     expect(await openLoans(db, book.id)).toHaveLength(0);
-    expect(await getBalance(db, lib.id, member.id)).toBe(lib.lostItemFeeCents);
+    expect(await getBalance(db, member.id)).toBe(lib.lostItemFeeCents);
     // One copy left in circulation.
-    expect((await getBook(lib.id, book.id))?.book.totalCopies).toBe(1);
+    expect((await getBook(book.id))?.book.totalCopies).toBe(1);
+  });
+
+  it("marking a lost loan charges overdue fine plus lost-item fee and closes a pending return request", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, member.id, -5);
+    const copy = await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) });
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+    const overdue = 5 * lib.finePerDayCents;
+
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
+
+    const memberFines = await db.select().from(fines).where(eq(fines.userId, member.id));
+    expect(memberFines).toHaveLength(2);
+    expect(memberFines.find((f) => f.reason === "overdue")).toMatchObject({ amountCents: overdue, loanId: loan.id });
+    expect(memberFines.find((f) => f.reason === "lost")).toMatchObject({
+      amountCents: lib.lostItemFeeCents,
+      note: copy!.barcode,
+      loanId: loan.id,
+    });
+    expect(res).toMatchObject({
+      feeCents: overdue + lib.lostItemFeeCents,
+      overdueCents: overdue,
+      currency: lib.currency,
+    });
+    expect(await getBalance(db, member.id)).toBe(overdue + lib.lostItemFeeCents);
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "lost",
+    });
+    expect((await db.query.copies.findFirst({ where: eq(copies.id, loan.copyId) }))?.status).toBe("lost");
+    expect((await db.query.loans.findFirst({ where: eq(loans.id, loan.id) }))?.returnedAt).toBeInstanceOf(Date);
+  });
+
+  it("marking a lost loan on time charges only the lost-item fee", async () => {
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, member.id, 3);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
+
+    const memberFines = await db.select().from(fines).where(eq(fines.userId, member.id));
+    expect(memberFines).toMatchObject([{ reason: "lost", amountCents: lib.lostItemFeeCents }]);
+    expect(res).toMatchObject({ feeCents: lib.lostItemFeeCents, overdueCents: 0 });
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "lost",
+    });
+  });
+
+  it("marking a lost loan with fines off charges nothing and still closes the request", async () => {
+    await db
+      .update(libraries)
+      .set({ finePerDayCents: 0, lostItemFeeCents: 0 })
+      .where(eq(libraries.id, lib.id));
+    const member = await makeUser(db);
+    const librarian = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, member.id, -5);
+    const request = await createReturnRequest(db, { loanId: loan.id, userId: member.id });
+
+    const res = await markLoanLost({ loanId: loan.id, actorId: librarian.id });
+
+    expect(await db.select().from(fines)).toHaveLength(0);
+    expect(res).toMatchObject({ feeCents: 0, overdueCents: 0 });
+    expect(await db.query.returnRequests.findFirst({ where: eq(returnRequests.id, request.id) })).toMatchObject({
+      status: "expired",
+      closeReason: "lost",
+    });
   });
 });
 
 describe("renewing", () => {
   it("extends the due date by the loan period, at most maxRenewals times", async () => {
-    const member = await makeUser(db, lib.id);
-    const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, 5);
+    const member = await makeUser(db);
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id, 5);
 
-    const first = await renewLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
+    const first = await renewLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
     expect(first.dueAt.getTime() - loan.dueAt.getTime()).toBe(lib.loanDays * DAY);
 
-    await renewLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
-    await expect(renewLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false })).rejects.toThrow(/already been renewed/);
+    await renewLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
+    await expect(renewLoan({ loanId: loan.id, actorId: member.id, isStaff: false })).rejects.toThrow(/already been renewed/);
   });
 
   it("counts an overdue renewal from today, not from the old due date", async () => {
-    const member = await makeUser(db, lib.id);
-    const loan = await makeLoan(db, lib.id, (await makeBook(db, lib.id)).id, member.id, -4);
+    const member = await makeUser(db);
+    const loan = await makeLoan(db, (await makeBook(db)).id, member.id, -4);
 
     const before = Date.now();
-    const { dueAt } = await renewLoan({ libraryId: lib.id, loanId: loan.id, actorId: member.id, isStaff: false });
+    const { dueAt } = await renewLoan({ loanId: loan.id, actorId: member.id, isStaff: false });
 
     expect(dueAt.getTime()).toBeGreaterThanOrEqual(before + lib.loanDays * DAY);
   });
 
   it("is blocked while someone is waiting for the book", async () => {
-    const [reader, waiter] = [await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    const loan = await makeLoan(db, lib.id, book.id, reader.id);
-    await placeHold({ libraryId: lib.id, bookId: book.id, userId: waiter.id });
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    await placeHold({ bookId: book.id, userId: waiter.id });
 
-    await expect(renewLoan({ libraryId: lib.id, loanId: loan.id, actorId: reader.id, isStaff: false })).rejects.toThrow(/Someone is waiting/);
+    await expect(renewLoan({ loanId: loan.id, actorId: reader.id, isStaff: false })).rejects.toThrow(/Someone is waiting/);
+  });
+});
+
+describe("borrow-request availability claims", () => {
+  it.each(["fulfilled", "withdrawn"] as const)("restores availability when a pending request is %s", async (status) => {
+    const member = await makeUser(db);
+    const book = await makeBook(db, 2);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const [request] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy.id, userId: member.id, requestedDays: lib.loanDays, expiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+
+    expect(await available(book.id)).toBe(1);
+
+    await db.update(borrowRequests).set({ status }).where(eq(borrowRequests.id, request.id));
+
+    expect(await available(book.id)).toBe(2);
+  });
+
+  it("does not subtract expired pending requests", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    await db.insert(borrowRequests).values({
+      bookId: book.id,
+      copyId: copy.id,
+      userId: member.id,
+      requestedDays: lib.loanDays,
+      expiresAt: new Date(Date.now() - 1),
+    });
+
+    expect(await available(book.id)).toBe(1);
+  });
+
+  it("a pending request subtracts availability but never promotes a waiting hold", async () => {
+    const [reader, member, waiter] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 2);
+    const loan = await makeLoan(db, book.id, reader.id);
+    const bookCopies = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const copy = bookCopies.find((candidate) => candidate.id !== loan.copyId)!;
+    const hold = await makeHold(db, book.id, waiter.id, 0);
+    const [request] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy.id, userId: member.id, requestedDays: lib.loanDays, expiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+
+    expect(await available(book.id)).toBe(0);
+
+    await db.update(borrowRequests).set({ status: "withdrawn" }).where(eq(borrowRequests.id, request.id));
+
+    expect(await holdStatus(hold.id)).toBe("waiting");
+    expect(await available(book.id)).toBe(1);
   });
 });
 
 describe("waitlist", () => {
+  it("places holds without a library id and keeps queue order", async () => {
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    await makeLoan(db, book.id, reader.id);
+
+    expect((await placeHold({ bookId: book.id, userId: first.id })).position).toBe(1);
+    expect((await placeHold({ bookId: book.id, userId: second.id })).position).toBe(2);
+  });
+
   it("queues members in order and reports their position", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    await makeLoan(db, lib.id, book.id, reader.id);
+    const [reader, first, second] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    await makeLoan(db, book.id, reader.id);
 
-    expect((await placeHold({ libraryId: lib.id, bookId: book.id, userId: first.id })).position).toBe(1);
-    expect((await placeHold({ libraryId: lib.id, bookId: book.id, userId: second.id })).position).toBe(2);
-    await expect(placeHold({ libraryId: lib.id, bookId: book.id, userId: first.id })).rejects.toThrow(/already on the waitlist/);
-    await expect(placeHold({ libraryId: lib.id, bookId: book.id, userId: reader.id })).rejects.toThrow(/already have this book/);
+    expect((await placeHold({ bookId: book.id, userId: first.id })).position).toBe(1);
+    expect((await placeHold({ bookId: book.id, userId: second.id })).position).toBe(2);
+    await expect(placeHold({ bookId: book.id, userId: first.id })).rejects.toThrow(/already on the waitlist/);
+    await expect(placeHold({ bookId: book.id, userId: reader.id })).rejects.toThrow(/already have this book/);
   });
 
-  it("reserves a returned copy for the first in line, for the library's pickup window, and tells them", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    const loan = await makeLoan(db, lib.id, book.id, reader.id);
-    const h1 = await makeHold(db, lib.id, book.id, first.id, 10);
-    const h2 = await makeHold(db, lib.id, book.id, second.id, 5);
+  it("joining the waitlist never reserves a copy", async () => {
+    const [member, other] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
 
-    await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: reader.id, isStaff: false });
+    await placeHold({ bookId: book.id, userId: member.id });
 
-    const ready = await db.query.holds.findFirst({ where: eq(holds.id, h1.id) });
-    expect(ready?.status).toBe("ready");
-    expect((ready!.expiresAt!.getTime() - ready!.readyAt!.getTime()) / DAY).toBe(lib.holdPickupDays);
+    const [hold] = await db.select().from(holds).where(eq(holds.userId, member.id));
+    expect(hold.status).toBe("waiting");
+    expect(await available(book.id)).toBe(1);
+    const res = await borrowBook({ bookId: book.id, userId: other.id, actorId: other.id });
+    expect(res.loan.userId).toBe(other.id);
+  });
+
+  it("notifies every waiting member when a copy is returned and leaves the copy borrowable", async () => {
+    const [reader, first, second, stranger] = [await makeUser(db), await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    const h1 = await makeHold(db, book.id, first.id, 10);
+    const h2 = await makeHold(db, book.id, second.id, 5);
+
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+
+    expect(await holdStatus(h1.id)).toBe("waiting");
     expect(await holdStatus(h2.id)).toBe("waiting");
-    expect(await available(book.id)).toBe(0);
-    const note = await db.query.notifications.findFirst({ where: and(eq(notifications.userId, first.id), eq(notifications.kind, "hold_ready")) });
-    expect(note?.href).toBe(`/books/${book.id}`);
+    expect(await available(book.id)).toBe(1);
+    for (const [member, hold] of [[first, h1], [second, h2]] as const) {
+      const notes = await db
+        .select()
+        .from(notifications)
+        .where(and(eq(notifications.userId, member.id), eq(notifications.kind, "hold_ready")));
+      expect(notes).toMatchObject([{ href: `/books/${book.id}`, dedupeKey: `hold_available:${hold.id}:return:${loan.id}` }]);
+    }
+    // Nobody gets the copy before the others: a stranger can borrow it normally.
+    const res = await borrowBook({ bookId: book.id, userId: stranger.id, actorId: stranger.id });
+    expect(res.loan.userId).toBe(stranger.id);
   });
 
-  it("keeps a reserved copy for its holder only", async () => {
-    const [reader, holder, stranger] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    const loan = await makeLoan(db, lib.id, book.id, reader.id);
-    const hold = await makeHold(db, lib.id, book.id, holder.id, 10);
-    await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: reader.id, isStaff: false });
+  it("deduplicates one availability event and notifies again for a new event", async () => {
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    const hold = await makeHold(db, book.id, waiter.id, 5);
 
-    await expect(borrow(book.id, stranger.id)).rejects.toThrow(/reserved for members on the waitlist/);
-    await borrow(book.id, holder.id);
-    expect(await holdStatus(hold.id)).toBe("fulfilled");
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+    await notifyWaitlistAvailability(db, { bookId: book.id, eventKey: `return:${loan.id}` });
+
+    expect(await db.select().from(notifications).where(eq(notifications.userId, waiter.id))).toHaveLength(1);
+
+    await notifyWaitlistAvailability(db, { bookId: book.id, eventKey: "new-copy:test" });
+
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, waiter.id));
+    expect(notes).toHaveLength(2);
+    expect(notes.map((n) => n.dedupeKey).sort()).toEqual([`hold_available:${hold.id}:new-copy:test`, `hold_available:${hold.id}:return:${loan.id}`].sort());
   });
 
-  it("expires reservations that were not picked up and moves to the next person", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    const loan = await makeLoan(db, lib.id, book.id, reader.id);
-    const h1 = await makeHold(db, lib.id, book.id, first.id, 10);
-    const h2 = await makeHold(db, lib.id, book.id, second.id, 5);
-    await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: reader.id, isStaff: false });
+  it("a notified member still needs a borrow request and staff checkout", async () => {
+    const [reader, waiter, staff] = [await makeUser(db), await makeUser(db), await makeUser(db, "librarian")];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    await makeHold(db, book.id, waiter.id, 5);
 
-    await db.update(holds).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(holds.id, h1.id));
-    await processHoldQueue(db, book.id);
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
 
-    expect(await holdStatus(h1.id)).toBe("expired");
-    expect(await holdStatus(h2.id)).toBe("ready");
+    expect(await openLoans(db, book.id)).toHaveLength(0);
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: waiter.id });
+    expect(request.status).toBe("pending");
+    expect(await openLoans(db, book.id)).toHaveLength(0);
+
+    const res = await checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id });
+    expect(res.loan.userId).toBe(waiter.id);
   });
 
-  it("passes a reservation on when its holder cancels", async () => {
-    const [reader, first, second] = [await makeUser(db, lib.id), await makeUser(db, lib.id), await makeUser(db, lib.id)];
-    const book = await makeBook(db, lib.id, 1);
-    const loan = await makeLoan(db, lib.id, book.id, reader.id);
-    const h1 = await makeHold(db, lib.id, book.id, first.id, 10);
-    const h2 = await makeHold(db, lib.id, book.id, second.id, 5);
-    await returnLoan({ libraryId: lib.id, loanId: loan.id, actorId: reader.id, isStaff: false });
+  it("adding a copy notifies waiting members", async () => {
+    const [member, staff] = [await makeUser(db), await makeUser(db, "librarian")];
+    const book = await makeBook(db, 0);
+    const hold = await makeHold(db, book.id, member.id, 5);
 
-    await expect(cancelHold({ libraryId: lib.id, holdId: h1.id, actorId: second.id, isStaff: false })).rejects.toThrow(/your own holds/);
-    await cancelHold({ libraryId: lib.id, holdId: h1.id, actorId: first.id, isStaff: false });
+    const added = await addCopies({ bookId: book.id, count: 1, actorId: staff.id });
 
-    expect(await holdStatus(h2.id)).toBe("ready");
-  });
-});
-
-describe("libraries are isolated from each other", () => {
-  it("search, book pages and circulation only see the current library", async () => {
-    const other = await makeLibrary(db);
-    const member = await makeUser(db, lib.id);
-    const theirs = await makeBook(db, other.id, 1, "Only Over There");
-    const theirMember = await makeUser(db, other.id);
-    const theirLoan = await makeLoan(db, other.id, (await makeBook(db, other.id)).id, theirMember.id);
-
-    expect(await searchBooks({ libraryId: lib.id, q: "Only Over There" })).toHaveLength(0);
-    expect(await getBook(lib.id, theirs.id)).toBeNull();
-    await expect(borrow(theirs.id, member.id)).rejects.toThrow(/no longer exists/);
-    await expect(returnLoan({ libraryId: lib.id, loanId: theirLoan.id, actorId: member.id, isStaff: true })).rejects.toThrow(/Loan not found/);
+    const [copy] = await db.select().from(copies).where(eq(copies.barcode, added.barcodes[0]));
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, member.id));
+    expect(notes).toMatchObject([{ kind: "hold_ready", dedupeKey: `hold_available:${hold.id}:copies:${copy.id}`, href: `/books/${book.id}` }]);
   });
 
-  it("only members of a library can borrow there", async () => {
-    const other = await makeLibrary(db);
-    const outsider = await makeUser(db, other.id);
-    const book = await makeBook(db, lib.id);
+  it("a legacy ready hold is display-only and blocks nobody", async () => {
+    const [holder, stranger] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const hold = await makeHold(db, book.id, holder.id, 5);
+    await db.update(holds).set({ status: "ready", readyAt: new Date(), expiresAt: new Date(Date.now() + DAY) }).where(eq(holds.id, hold.id));
 
-    await expect(borrow(book.id, outsider.id)).rejects.toThrow(/isn't a member of this library/);
-    await expect(placeHold({ libraryId: lib.id, bookId: book.id, userId: outsider.id })).rejects.toThrow(/aren't a member/);
+    expect(await available(book.id)).toBe(1);
+    const res = await borrowBook({ bookId: book.id, userId: stranger.id, actorId: stranger.id });
+    expect(res.loan.userId).toBe(stranger.id);
+    expect(await holdStatus(hold.id)).toBe("ready");
+  });
+
+  it("cancelling a hold does not promote another member", async () => {
+    const [first, second] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const h1 = await makeHold(db, book.id, first.id, 10);
+    const h2 = await makeHold(db, book.id, second.id, 5);
+
+    await expect(cancelHold({ holdId: h1.id, actorId: second.id, isStaff: false })).rejects.toThrow(/your own holds/);
+    await cancelHold({ holdId: h1.id, actorId: first.id, isStaff: false });
+
+    expect(await holdStatus(h1.id)).toBe("cancelled");
+    expect(await holdStatus(h2.id)).toBe("waiting");
+  });
+
+  it("staff checkout closes the member's waitlist entry for the book", async () => {
+    const [member, staff] = [await makeUser(db, "member"), await makeUser(db, "librarian")];
+    const book = await makeBook(db, 1);
+    await placeHold({ bookId: book.id, userId: member.id });
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan.userId).toBe(member.id);
+    const [hold] = await db.select().from(holds).where(eq(holds.userId, member.id));
+    expect(hold.status).toBe("fulfilled");
+  });
+
+  it("checkoutBorrowRequest closes the member's waitlist entry for the book", async () => {
+    const [member, staff] = [await makeUser(db, "member"), await makeUser(db, "librarian")];
+    const book = await makeBook(db, 1);
+    await placeHold({ bookId: book.id, userId: member.id });
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    const res = await checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id });
+
+    expect(res.loan.userId).toBe(member.id);
+    const [hold] = await db.select().from(holds).where(eq(holds.userId, member.id));
+    expect(hold.status).toBe("fulfilled");
+  });
+
+  it("availability notification creates neither a borrow request nor a loan", async () => {
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    await makeHold(db, book.id, waiter.id, 5);
+
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+
+    expect(await db.select().from(borrowRequests).where(eq(borrowRequests.userId, waiter.id))).toHaveLength(0);
+    expect(await openLoans(db, book.id)).toHaveLength(0);
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, waiter.id));
+    expect(notes).toHaveLength(1);
+  });
+
+  it("restored copy notifies waiting members", async () => {
+    const [member, staff] = [await makeUser(db), await makeUser(db, "librarian")];
+    const book = await makeBook(db, 1);
+    const hold = await makeHold(db, book.id, member.id, 5);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+
+    await updateCopy({ copyId: copy!.id, status: "lost", actorId: staff.id });
+    await updateCopy({ copyId: copy!.id, status: "active", actorId: staff.id });
+
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, member.id));
+    expect(notes).toMatchObject([{ kind: "hold_ready", dedupeKey: `hold_available:${hold.id}:copy:${copy!.id}:restored`, href: `/books/${book.id}` }]);
+  });
+
+  it("withdrawing a borrow request notifies waiting members", async () => {
+    const [reader, member, waiter] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    const copy = await db.query.copies.findFirst({ where: eq(copies.bookId, book.id) });
+    const hold = await makeHold(db, book.id, waiter.id, 5);
+    const [request] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy!.id, userId: member.id, requestedDays: lib.loanDays, expiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+    await withdrawBorrowRequest(db, { requestId: request.id, actorId: member.id, isStaff: false });
+
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, waiter.id));
+    expect(notes).toMatchObject([{ dedupeKey: `hold_available:${hold.id}:request:${request.id}:released` }]);
+  });
+
+  it("expiring a borrow request notifies waiting members once the copy is free", async () => {
+    const [reader, member, waiter] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    const copy = await db.query.copies.findFirst({ where: eq(copies.bookId, book.id) });
+    const hold = await makeHold(db, book.id, waiter.id, 5);
+    const [request] = await db
+      .insert(borrowRequests)
+      .values({ bookId: book.id, copyId: copy!.id, userId: member.id, requestedDays: lib.loanDays, expiresAt: new Date(Date.now() - 1) })
+      .returning();
+
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+
+    const expired = await expireLapsedRequests(db);
+    expect(expired).toBe(1);
+
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, waiter.id));
+    expect(notes.map((n) => n.dedupeKey).sort()).toEqual([
+      `hold_available:${hold.id}:return:${loan.id}`,
+      `hold_available:${hold.id}:request:${request.id}:released`,
+    ].sort());
+  });
+
+  it("concurrent same availability event deduplicates notifications", async () => {
+    const [reader, waiter] = [await makeUser(db), await makeUser(db)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    await makeHold(db, book.id, waiter.id, 5);
+
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+    await Promise.all([
+      notifyWaitlistAvailability(db, { bookId: book.id, eventKey: `return:${loan.id}` }),
+      notifyWaitlistAvailability(db, { bookId: book.id, eventKey: `return:${loan.id}` }),
+    ]);
+
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, waiter.id));
+    expect(notes).toHaveLength(1);
+  });
+
+  it("ineligible account with null role is not notified", async () => {
+    const [reader, ineligible] = [await makeUser(db), await makeUser(db, null)];
+    const book = await makeBook(db, 1);
+    const loan = await makeLoan(db, book.id, reader.id);
+    await makeHold(db, book.id, ineligible.id, 5);
+
+    await returnLoan({ loanId: loan.id, actorId: reader.id, isStaff: false });
+
+    const notes = await db.select().from(notifications).where(eq(notifications.userId, ineligible.id));
+    expect(notes).toHaveLength(0);
+  });
+
+  it("expired unswept request does not block a new request or copy claim", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db, 1);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    await db.insert(borrowRequests).values({
+      bookId: book.id,
+      copyId: copy.id,
+      userId: member.id,
+      requestedDays: lib.loanDays,
+      expiresAt: new Date(Date.now() - 1),
+    });
+
+    // Availability ignores the expired claim.
+    expect(await available(book.id)).toBe(1);
+    // Creating a new request is allowed despite the expired pending row.
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+    expect(request.status).toBe("pending");
+  });
+
+  it("availableOnly search ignores legacy ready holds", async () => {
+    const [holder] = [await makeUser(db)];
+    const book = await makeBook(db, 1);
+    await makeHold(db, book.id, holder.id, 5);
+    await db.update(holds).set({ status: "ready", readyAt: new Date(), expiresAt: new Date(Date.now() + DAY) }).where(eq(holds.bookId, book.id));
+
+    const books = await searchBooks({ q: "", sort: "title", availableOnly: true });
+    expect(books.find((b) => b.id === book.id)?.available).toBe(1);
+  });
+
+  it("legacy ready hold does not block borrow-request checkout", async () => {
+    const [holder, staff] = [await makeUser(db), await makeUser(db, "librarian")];
+    const book = await makeBook(db, 1);
+    await makeHold(db, book.id, holder.id, 5);
+    await db.update(holds).set({ status: "ready", readyAt: new Date(), expiresAt: new Date(Date.now() + DAY) }).where(eq(holds.bookId, book.id));
+
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: holder.id });
+    const res = await checkoutBorrowRequest(db, { requestId: request.id, actorId: staff.id });
+    expect(res.loan.userId).toBe(holder.id);
   });
 });
 
 describe("public catalogue", () => {
   it("shows a book's availability and reviews without any member data", async () => {
     const { getPublicBook } = await import("@/lib/public-catalog");
-    const member = await makeUser(db, lib.id, "member", "Secret Reader");
-    const book = await makeBook(db, lib.id, 1, "Public Book");
-    const loan = await makeLoan(db, lib.id, book.id, member.id, 5);
+    const member = await makeUser(db, "member", "Secret Reader");
+    const book = await makeBook(db, 1, "Public Book");
+    const loan = await makeLoan(db, book.id, member.id, 5);
     await db.insert(reviews).values({ bookId: book.id, userId: member.id, rating: 4, body: "Lovely." });
 
     const data = await getPublicBook(book.id);
@@ -440,20 +831,52 @@ describe("public catalogue", () => {
     expect(await getPublicBook("not-a-uuid")).toBeNull();
   });
 
-  it("opens the library named in the link, or the first one", async () => {
-    const { resolvePublicLibrary } = await import("@/lib/public-catalog");
-    const second = await makeLibrary(db, { slug: "second-branch" });
-    expect((await resolvePublicLibrary("second-branch")).library?.id).toBe(second.id);
-    expect((await resolvePublicLibrary("nope")).library?.id).toBe(lib.id);
+  it("gets the single earliest library settings row", async () => {
+    await makeLibrary(db, { slug: "second-branch" });
+    const { getLibrarySettings } = await import("@/lib/settings");
+    expect((await getLibrarySettings(db))?.id).toBe(lib.id);
+  });
+
+  it("updates settings without a tenant context on the authorized user", async () => {
+    const admin = await makeUser(db, "admin");
+    vi.mocked(authorize).mockResolvedValue({
+      id: admin.id,
+      name: admin.name ?? admin.email,
+      email: admin.email,
+      image: null,
+      role: "admin",
+    } as unknown as CurrentUser);
+
+    const result = await updateLibrarySettings({
+      name: "Updated Library",
+      tagline: "Single settings row",
+      loanDays: 21,
+      maxLoans: 4,
+      maxRenewals: 1,
+      holdPickupDays: 5,
+      finePerDay: 25,
+      fineGraceDays: 2,
+      maxFine: 12,
+      lostItemFee: 25,
+      blockAt: 6,
+      currency: "INR",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(await db.query.libraries.findFirst({ where: eq(libraries.id, lib.id) })).toMatchObject({
+      name: "Updated Library",
+      loanDays: 21,
+      finePerDayCents: 2500,
+    });
   });
 });
 
 describe("reminders", () => {
   it("creates due-soon and overdue reminders once, however often the job runs", async () => {
-    const member = await makeUser(db, lib.id);
-    const dueSoon = await makeLoan(db, lib.id, (await makeBook(db, lib.id, 1, "Due Soon")).id, member.id, 1);
-    await makeLoan(db, lib.id, (await makeBook(db, lib.id, 1, "Way Late")).id, member.id, -9);
-    await makeLoan(db, lib.id, (await makeBook(db, lib.id, 1, "Far Off")).id, member.id, 10);
+    const member = await makeUser(db);
+    const dueSoon = await makeLoan(db, (await makeBook(db, 1, "Due Soon")).id, member.id, 1);
+    await makeLoan(db, (await makeBook(db, 1, "Way Late")).id, member.id, -9);
+    await makeLoan(db, (await makeBook(db, 1, "Far Off")).id, member.id, 10);
 
     const first = await generateReminders(db);
     const again = await generateReminders(db);
@@ -473,52 +896,174 @@ describe("demo seed", () => {
     return (Array.isArray(res) ? res : (res as unknown as { rows: unknown[] }).rows) as unknown[];
   };
 
-  it("builds two libraries with consistent data, and resets to the same state", async () => {
-    const { seed } = await import("@/lib/db/seed");
-    const first = await seed(db, { reset: true });
-    const again = await seed(db, { reset: true });
+  it("builds one library with consistent data, and resets to the same state", async () => {
+    const { seedDemo } = await import("@/demo/seed");
+    await seedDemo(db);
+    await seedDemo(db);
 
-    expect(again).toEqual(first);
-    expect(first.libraries).toBe(2);
-    // No copy is on two open loans, open loans are on active copies, and nothing crosses libraries.
+    expect(await rows(sql`select id from libraries`)).toHaveLength(1);
     expect(await rows(sql`select copy_id from loans where returned_at is null group by copy_id having count(*) > 1`)).toHaveLength(0);
     expect(await rows(sql`select l.id from loans l join copies c on c.id = l.copy_id where l.returned_at is null and c.status <> 'active'`)).toHaveLength(0);
     expect(await rows(sql`select l.id from loans l join copies c on c.id = l.copy_id where c.book_id <> l.book_id`)).toHaveLength(0);
-    expect(await rows(sql`select l.id from loans l join books b on b.id = l.book_id where l.library_id <> b.library_id`)).toHaveLength(0);
-    expect(await rows(sql`select h.id from holds h join books b on b.id = h.book_id where h.library_id <> b.library_id`)).toHaveLength(0);
   });
 
   it("removes non-demo accounts on reset and keeps the demo accounts' ids", async () => {
-    const { seed, DEMO_LOGINS } = await import("@/lib/db/seed");
-    await seed(db, { reset: true });
+    const { seedDemo } = await import("@/demo/seed");
+    const { DEMO_LOGINS } = await import("@/demo/users");
+    await seedDemo(db);
     const demoIds = await rows(sql`select id from users where is_demo order by email`);
-    const lib = (await db.query.libraries.findFirst())!;
-    await makeUser(db, lib.id, "admin"); // e.g. someone an admin added during the day
+    await makeUser(db, "admin"); // e.g. someone an admin added during the day
 
-    await seed(db, { reset: true });
+    await seedDemo(db);
     expect(await rows(sql`select id from users where not is_demo`)).toHaveLength(0);
     expect(await rows(sql`select id from users where is_demo order by email`)).toEqual(demoIds);
     for (const email of Object.values(DEMO_LOGINS)) {
-      expect(await rows(sql`select u.id from users u join memberships m on m.user_id = u.id where u.email = ${email}`)).not.toHaveLength(0);
+      expect(await rows(sql`select id from users where email = ${email} and role is not null`)).not.toHaveLength(0);
     }
   });
 
   it("feeds the dashboard and reports", async () => {
-    const { seed } = await import("@/lib/db/seed");
+    const { seedDemo } = await import("@/demo/seed");
     const { getLibraryStats, getReport, getLoanRows, getFineRows } = await import("@/lib/stats");
-    await seed(db, { reset: true });
-    const central = (await db.query.libraries.findFirst({ where: (l, { eq: is }) => is(l.slug, "central") }))!;
-
-    const stats = await getLibraryStats(central.id);
-    expect(stats).toMatchObject({ titles: 40, onLoan: 11, overdue: 3 });
+    await seedDemo(db);
+    const now = new Date();
+    const expectedOverdue = await db.query.loans.findMany({
+      where: and(isNull(loans.returnedAt), lt(loans.dueAt, now)),
+    });
+    const stats = await getLibraryStats();
+    expect(stats).toMatchObject({ titles: 40, onLoan: 8, overdue: expectedOverdue.length });
 
     for (const days of [30, 90, 365] as const) {
-      const report = await getReport(central.id, days);
+      const report = await getReport(days);
       expect(report.summary.loans).toBeGreaterThan(0);
       expect(report.periods.reduce((s, p) => s + p.loans, 0)).toBe(report.summary.loans);
       expect(report.summary.finesOutstanding).toBeGreaterThan(0);
     }
-    expect((await getLoanRows(central.id, 90)).length).toBe((await getReport(central.id, 90)).summary.loans);
-    expect((await getFineRows(central.id, 365)).length).toBeGreaterThan(0);
+    expect((await getLoanRows(90)).length).toBe((await getReport(90)).summary.loans);
+    expect((await getFineRows(365)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("staff checkout without a request", () => {
+  it("staff can check out a free copy to a member with no request", async () => {
+    const member = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "No Request Checkout");
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan).toMatchObject({ bookId: book.id, userId: member.id, issuedById: staff.id });
+    expect(res.loan.dueAt.getTime() - res.loan.borrowedAt.getTime()).toBe(lib.loanDays * DAY);
+    expect(await db.select().from(borrowRequests)).toHaveLength(0);
+  });
+
+  it("staff can check out a book to a member with a ready hold for that member", async () => {
+    const member = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Ready Hold Checkout");
+    const [hold] = await db
+      .insert(holds)
+      .values({
+        bookId: book.id,
+        userId: member.id,
+        status: "ready",
+        readyAt: new Date(),
+        expiresAt: new Date(Date.now() + DAY),
+      })
+      .returning();
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan).toMatchObject({ userId: member.id, issuedById: staff.id });
+    expect((await db.query.holds.findFirst({ where: eq(holds.id, hold.id) }))?.status).toBe("fulfilled");
+  });
+
+  it("staff checkout refuses when all copies are claimed by another member's pending request", async () => {
+    const member = await makeUser(db, "member");
+    const other = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Claimed By Other Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: other.id });
+
+    await expect(borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id })).rejects.toMatchObject({
+      key: "errors.reservedForOthers",
+    });
+    expect(await db.select().from(loans)).toHaveLength(0);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("staff checkout skips the copy claimed by another member's pending request", async () => {
+    const member = await makeUser(db, "member");
+    const other = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 2, "Two Copy Claim Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: other.id });
+    const copiesInBook = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    const unclaimed = copiesInBook.find((c) => c.id !== request.copyId)!;
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan.copyId).toBe(unclaimed.id);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("staff checkout ignores another member's ready hold", async () => {
+    const member = await makeUser(db, "member");
+    const other = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Other Hold Book");
+    await db.insert(holds).values({
+      bookId: book.id,
+      userId: other.id,
+      status: "ready",
+      readyAt: new Date(),
+      expiresAt: new Date(Date.now() + DAY),
+    });
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan.userId).toBe(member.id);
+  });
+});
+
+describe("borrowing requests close on borrow", () => {
+  it("self-borrow of a claimed copy fulfils the request and uses the claimed copy", async () => {
+    const member = await makeUser(db, "member");
+    const book = await makeBook(db, 2, "Claimed Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: member.id });
+
+    expect(res.loan.copyId).toBe(request.copyId);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({ status: "fulfilled" });
+  });
+
+  it("direct staff issue closes a pending request on the same book", async () => {
+    const member = await makeUser(db, "member");
+    const staff = await makeUser(db, "librarian");
+    const book = await makeBook(db, 1, "Staff Issue Book");
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: staff.id });
+
+    expect(res.loan.copyId).toBe(request.copyId);
+    expect(await db.query.borrowRequests.findFirst({ where: eq(borrowRequests.id, request.id) })).toMatchObject({
+      status: "fulfilled",
+      closedById: staff.id,
+    });
+  });
+
+  it("direct borrow is unchanged when there is no request", async () => {
+    const member = await makeUser(db, "member");
+    const book = await makeBook(db, 1, "No Request Book");
+
+    const res = await borrowBook({ bookId: book.id, userId: member.id, actorId: member.id });
+
+    expect(await db.query.borrowRequests.findMany()).toHaveLength(0);
+    expect(res.loan.copyId).toBeTruthy();
   });
 });

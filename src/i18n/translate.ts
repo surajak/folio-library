@@ -63,9 +63,11 @@ export function createTranslator(locale: Locale, messages: Messages, fallback?: 
     return f.format(d);
   };
 
-  const money = (cents: number, currency = "USD") => {
+  // Money always renders as Indian Rupees with en-IN grouping, whatever the interface language:
+  // digit grouping belongs to the amount's market, not to the reader's locale.
+  const money = (cents: number, currency = "INR") => {
     let f = moneyFormats.get(currency);
-    if (!f) moneyFormats.set(currency, (f = new Intl.NumberFormat(tag, { style: "currency", currency })));
+    if (!f) moneyFormats.set(currency, (f = new Intl.NumberFormat("en-IN", { style: "currency", currency })));
     return f.format(cents / 100);
   };
 

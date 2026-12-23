@@ -1,0 +1,236 @@
+// Deliberately not marked "server-only": src/lib/bootstrap.ts consumes grantFirstAdmin from
+// CLI scripts (scripts/db-setup.ts, scripts/admin-grant.ts), where the marker throws under tsx.
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import type { DB } from "@/lib/db/client";
+import { activity, invitations, libraries, users, type Invitation, type Role } from "@/lib/db/schema";
+import { activityText, keyParam } from "@/i18n/stored";
+import type { MessageKey } from "@/i18n/translate";
+import { AppError } from "@/lib/errors";
+import { getLibrarySettings } from "@/lib/settings";
+
+const DAY = 24 * 60 * 60 * 1000;
+const EXPIRY_MS = 7 * DAY;
+
+type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
+
+/** Invitation activity and error keys are registered in the typed dictionaries. */
+function audit(key: MessageKey, params?: Parameters<typeof activityText>[1]) {
+  return activityText(key, params);
+}
+
+function inviteError(key: MessageKey): AppError {
+  return new AppError(key);
+}
+
+function auditParams(member: string | null, email: string, role: Role, library: string | null) {
+  return { member, email, role: keyParam(`roles.${role}`), library };
+}
+
+/** PGlite and postgres.js return raw rows in different shapes; Drizzle's own locking code does this too. */
+async function lockLibrary(tx: Tx) {
+  const res = await tx.execute(sql`select id, name from libraries order by created_at asc, id asc limit 1 for update`);
+  const rows = (Array.isArray(res) ? res : (res as { rows: unknown[] }).rows) as { id: string; name: string }[];
+  return rows[0] ?? null;
+}
+
+export type InvitationView = {
+  id: string;
+  email: string;
+  role: Role;
+  status: "active" | "claimed" | "expired" | "revoked";
+  expiresAt: Date;
+  createdAt: Date;
+};
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export async function createInvitation(
+  db: DB,
+  input: { email: string; role: Role; createdBy: string; subjectUserId?: string },
+): Promise<Invitation> {
+  const email = normalizeEmail(input.email);
+  return db.transaction(async (tx) => {
+    const [active] = await tx
+      .select({ id: invitations.id })
+      .from(invitations)
+      .where(and(eq(invitations.email, email), eq(invitations.status, "active")))
+      .limit(1);
+    if (active) throw inviteError("errors.inviteExists");
+
+    const [alreadyMember] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), sql`${users.role} is not null`))
+      .limit(1);
+    if (alreadyMember) throw inviteError("errors.inviteExists");
+
+    const now = new Date();
+    const [invite] = await tx
+      .insert(invitations)
+      .values({
+        email,
+        role: input.role,
+        createdBy: input.createdBy,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + EXPIRY_MS),
+      })
+      .returning();
+
+    const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.createdBy)).limit(1);
+    const [lib] = await tx
+      .select({ name: libraries.name })
+      .from(libraries)
+      .orderBy(asc(libraries.createdAt), asc(libraries.id))
+      .limit(1);
+    // The caller creates the invitee's user row first, so audit can name a subject; the email is in the message either way.
+    await tx.insert(activity).values({
+      actorId: input.createdBy,
+      subjectUserId: input.subjectUserId,
+      action: "user.invite",
+      ...audit("activity.userInvite", auditParams(creator?.name ?? creator?.email ?? email, email, invite.role, lib?.name ?? null)),
+    });
+    return invite;
+  });
+}
+
+export async function revokeInvitation(db: DB, invitationId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const revoked = await tx
+      .update(invitations)
+      .set({ status: "revoked", updatedAt: new Date() })
+      .where(and(eq(invitations.id, invitationId), eq(invitations.status, "active")))
+      .returning();
+    if (!revoked.length) throw inviteError("errors.inviteNotFound");
+
+    const invite = revoked[0];
+    const [creator] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, invite.createdBy)).limit(1);
+    const lib = await getLibrarySettings(tx);
+    await tx.insert(activity).values({
+      actorId: invite.createdBy,
+      action: "user.inviteRevoke",
+      ...audit("activity.userInviteRevoke", auditParams(creator?.name ?? creator?.email ?? invite.email, invite.email, invite.role, lib?.name ?? null)),
+    });
+  });
+}
+
+export async function listInvitations(db: DB): Promise<InvitationView[]> {
+  const rows = await db
+    .select({
+      id: invitations.id,
+      email: invitations.email,
+      role: invitations.role,
+      status: invitations.status,
+      expiresAt: invitations.expiresAt,
+      createdAt: invitations.createdAt,
+    })
+    .from(invitations)
+    .orderBy(asc(invitations.createdAt));
+  const now = Date.now();
+  return rows.map((row) => ({
+    ...row,
+    // `expired` is a displayed state only; the stored status stays active so reissue works.
+    status: row.status === "active" && row.expiresAt.getTime() < now ? "expired" : row.status,
+  }));
+}
+
+export async function claimInvitations(db: DB, email: string): Promise<Role | null> {
+  const normalized = normalizeEmail(email);
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.email, normalized)).limit(1);
+    if (!user) return null;
+
+    const now = new Date();
+    const [invite] = await tx
+      .select()
+      .from(invitations)
+      .where(and(eq(invitations.email, normalized), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
+      .orderBy(asc(invitations.createdAt))
+      .limit(1);
+    if (!invite) return null;
+
+    const lib = await getLibrarySettings(tx);
+    if (!lib) return null;
+
+    const [consumed] = await tx
+      .update(invitations)
+      .set({ status: "claimed", claimedBy: user.id, claimedAt: now, updatedAt: now })
+      .where(and(eq(invitations.id, invite.id), eq(invitations.status, "active"), gt(invitations.expiresAt, now)))
+      .returning({ role: invitations.role });
+    if (!consumed) return null;
+
+    const [updatedUser] = await tx
+      .update(users)
+      .set({ role: consumed.role })
+      .where(and(eq(users.id, user.id), isNull(users.role)))
+      .returning({ role: users.role });
+    const [retainedUser] = updatedUser
+      ? [updatedUser]
+      : await tx.select({ role: users.role }).from(users).where(eq(users.id, user.id)).limit(1);
+    if (!retainedUser?.role) throw new Error("User role was not retained while claiming invitation");
+    const role = retainedUser.role;
+    await tx.insert(activity).values({
+      actorId: user.id,
+      subjectUserId: user.id,
+      action: "user.inviteClaim",
+      ...audit("activity.userInviteClaim", auditParams(user.name ?? normalized, normalized, role, lib.name)),
+    });
+    return role;
+  });
+}
+
+export async function grantFirstAdmin(db: DB, userId: string, email: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const lib = await getLibrarySettings(tx);
+    if (!lib) return false;
+
+    const locked = await lockLibrary(tx);
+    if (!locked) return false;
+
+    const [{ count }] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(users)
+      .where(eq(users.role, "admin"));
+    if (count > 0) return false;
+
+    const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user || user.role !== null) return false;
+
+    const normalized = normalizeEmail(email);
+    await tx.update(users).set({ role: "admin" }).where(eq(users.id, userId));
+    await tx
+      .update(invitations)
+      .set({ status: "revoked", updatedAt: new Date() })
+      .where(and(eq(invitations.email, normalized), eq(invitations.status, "active")));
+    await tx.insert(activity).values({
+      actorId: userId,
+      subjectUserId: userId,
+      action: "user.join",
+      ...audit("activity.userJoin", auditParams(normalized, normalized, "admin", locked.name)),
+    });
+    return true;
+  });
+}
+
+export async function completeSignIn(
+  db: DB,
+  input: { email: string; userId: string; emailVerified: boolean },
+): Promise<void> {
+  if (!input.emailVerified) throw new Error("Email must be verified before onboarding");
+  const email = normalizeEmail(input.email);
+  // R1: read the single value directly; onboarding must not require the other production env vars.
+  const adminEmail = (process.env.INITIAL_ADMIN_EMAIL ?? "").trim().toLowerCase();
+
+  if (adminEmail && email === adminEmail) {
+    const lib = await getLibrarySettings(db);
+    if (lib) {
+      const [{ count }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(users)
+        .where(eq(users.role, "admin"));
+      if (count === 0 && (await grantFirstAdmin(db, input.userId, email))) return;
+    }
+  }
+  await claimInvitations(db, email);
+}

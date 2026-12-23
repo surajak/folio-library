@@ -8,11 +8,13 @@ export function aiEnabled() {
   return process.env.AI_ENABLED !== "false";
 }
 
-import type { Library } from "@/lib/db/schema";
+import { getDb } from "@/lib/db/client";
+import { getLibrarySettings } from "@/lib/settings";
 import { formatMoney } from "@/lib/money";
 
-export function librarianSystemPrompt(ctx: { catalogue: string; history: string; today: string; library: Library; language: string }) {
-  const l = ctx.library;
+export async function librarianSystemPrompt(ctx: { catalogue: string; history: string; today: string; language: string }) {
+  const l = await getLibrarySettings(await getDb());
+  if (!l) throw new Error("Library settings are not configured");
   const fines = l.finePerDayCents
     ? `late returns cost ${formatMoney(l.finePerDayCents, l.currency)} a day${l.fineGraceDays ? ` after a ${l.fineGraceDays}-day grace period` : ""}${l.maxFineCents ? ` (at most ${formatMoney(l.maxFineCents, l.currency)} per book)` : ""}, and a lost book costs ${formatMoney(l.lostItemFeeCents, l.currency)}`
     : "there are no late fees";
@@ -32,8 +34,8 @@ Strict rules:
 - Keep answers concise (under ~150 words unless asked for more). Use a short bullet list for multiple suggestions, no tables.
 
 Library rules: loans last ${l.loanDays} days, members can have up to ${l.maxLoans} books at a time, a loan can be renewed ${l.maxRenewals} times
-unless someone is waiting, and when a book is fully checked out members can join a waitlist; the next person in line gets a
-copy reserved for ${l.holdPickupDays} days. Fines: ${fines}.
+unless someone is waiting, and when a book is fully checked out members can join a waitlist; when a copy becomes available everyone
+on the waitlist is notified. Fines: ${fines}.
 
 Catalogue (id | title | author | genre | year | tags | status):
 ${ctx.catalogue}

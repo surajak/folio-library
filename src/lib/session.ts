@@ -1,38 +1,24 @@
 import "server-only";
 import { cache } from "react";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/lib/db/client";
-import { libraries, memberships, users, type Library, type Role } from "@/lib/db/schema";
+import { users, type Library, type Role } from "@/lib/db/schema";
 import { can, type Permission } from "@/lib/permissions";
-import { LIBRARY_COOKIE } from "@/lib/tenancy";
+import { getLibrarySettings } from "@/lib/settings";
 import { AppError } from "@/lib/errors";
-
-export type LibraryChoice = { id: string; name: string; tagline: string | null; role: Role };
 
 export type CurrentUser = {
   id: string;
   name: string;
   email: string;
   image: string | null;
-  /** Role in the current library. */
+  /** Global role for the current user. */
   role: Role;
-  /** The library the user is working in (chosen with the switcher, stored in a cookie). */
+  /** Single library settings row. */
   library: Library;
-  libraries: LibraryChoice[];
 };
-
-async function loadMemberships(userId: string) {
-  const db = await getDb();
-  return db
-    .select({ role: memberships.role, library: libraries })
-    .from(memberships)
-    .innerJoin(libraries, eq(libraries.id, memberships.libraryId))
-    .where(eq(memberships.userId, userId))
-    .orderBy(asc(libraries.createdAt));
-}
 
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth();
@@ -40,29 +26,27 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   if (!uid) return null;
   const db = await getDb();
   const account = await db.query.users.findFirst({ where: eq(users.id, uid) });
-  // Only the pre-made demo accounts can use the app.
-  if (!account?.isDemo) return null;
+  if (!account || !account.role) return null;
 
-  const rows = await loadMemberships(uid);
-  if (!rows.length) return null;
-  const wanted = (await cookies()).get(LIBRARY_COOKIE)?.value;
-  const current = rows.find((r) => r.library.id === wanted) ?? rows[0];
+  const library = await getLibrarySettings(db);
+  if (!library) return null;
 
   return {
     id: account.id,
     name: account.name ?? account.email ?? "Reader",
     email: account.email,
     image: account.image ?? null,
-    role: current.role,
-    library: current.library,
-    libraries: rows.map((r) => ({ id: r.library.id, name: r.library.name, tagline: r.library.tagline, role: r.role })),
+    role: account.role,
+    library,
   };
 });
 
-/** For pages: redirect to the login page when signed out. */
+/** For pages: redirect signed-out users to login and uninvited users to no-access. */
 export async function requireUser(): Promise<CurrentUser> {
+  const session = await auth();
+  if (!session) redirect("/login");
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/no-access");
   return user;
 }
 

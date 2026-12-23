@@ -37,7 +37,7 @@ export async function borrowBook(bookId: string, forUserId?: string, barcode?: s
     if ((targetId !== user.id || barcode) && !can(user.role, "loans:manage")) {
       throw new ActionError("errors.staffOnlyCheckout");
     }
-    const res = await borrow({ libraryId: user.library.id, bookId, userId: targetId, actorId: user.id, barcode: barcode || undefined });
+    const res = await borrow({ bookId, userId: targetId, actorId: user.id, barcode: barcode || undefined });
     revalidatePath("/", "layout");
     const params = { title: res.title, barcode: res.barcode, member: res.memberName, date: res.loan.dueAt };
     return { message: targetId === user.id ? t("actions.borrowed", params) : t("actions.checkedOut", params) };
@@ -51,9 +51,8 @@ function returnedMessage({ t }: Translator, res: { title: string; late: boolean;
 
 export async function returnBook(loanId: string, copyCondition?: string) {
   return run(async () => {
-    const user = await authorize();
-    const staff = can(user.role, "loans:manage");
-    const res = await giveBack({ libraryId: user.library.id, loanId, actorId: user.id, isStaff: staff, condition: staff ? condition.parse(copyCondition) : undefined });
+    const user = await authorize("loans:manage");
+    const res = await giveBack({ loanId, actorId: user.id, isStaff: true, condition: condition.parse(copyCondition) });
     revalidatePath("/", "layout");
     sendEmailsLater();
     return { message: returnedMessage(await getI18n(), res) };
@@ -64,7 +63,7 @@ export async function returnBook(loanId: string, copyCondition?: string) {
 export async function checkInBarcode(barcode: string, copyCondition?: string) {
   return run(async () => {
     const user = await authorize("loans:manage");
-    const res = await checkInByBarcode({ libraryId: user.library.id, barcode, actorId: user.id, condition: condition.parse(copyCondition || undefined) });
+    const res = await checkInByBarcode({ barcode, actorId: user.id, condition: condition.parse(copyCondition || undefined) });
     revalidatePath("/", "layout");
     sendEmailsLater();
     const i18n = await getI18n();
@@ -75,7 +74,7 @@ export async function checkInBarcode(barcode: string, copyCondition?: string) {
 export async function renewBook(loanId: string) {
   return run(async () => {
     const user = await authorize();
-    const res = await renew({ libraryId: user.library.id, loanId, actorId: user.id, isStaff: can(user.role, "loans:manage") });
+    const res = await renew({ loanId, actorId: user.id, isStaff: can(user.role, "loans:manage") });
     revalidatePath("/", "layout");
     const { t } = await getI18n();
     return { message: t("actions.renewed", { title: res.title, date: res.dueAt }) };
@@ -85,7 +84,7 @@ export async function renewBook(loanId: string) {
 export async function markLost(loanId: string) {
   return run(async () => {
     const user = await authorize("loans:manage");
-    const res = await markLoanLost({ libraryId: user.library.id, loanId, actorId: user.id });
+    const res = await markLoanLost({ loanId, actorId: user.id });
     revalidatePath("/", "layout");
     sendEmailsLater();
     const { t } = await getI18n();
@@ -100,7 +99,7 @@ export async function markLost(loanId: string) {
 export async function joinWaitlist(bookId: string) {
   return run(async () => {
     const user = await authorize();
-    const res = await hold({ libraryId: user.library.id, bookId, userId: user.id });
+    const res = await hold({ bookId, userId: user.id });
     revalidatePath("/", "layout");
     const { t } = await getI18n();
     return { message: t("actions.joinedWaitlist", { position: res.position, title: res.title }) };
@@ -110,7 +109,7 @@ export async function joinWaitlist(bookId: string) {
 export async function cancelHold(holdId: string) {
   return run(async () => {
     const user = await authorize();
-    const res = await cancel({ libraryId: user.library.id, holdId, actorId: user.id, isStaff: can(user.role, "loans:manage") });
+    const res = await cancel({ holdId, actorId: user.id, isStaff: can(user.role, "loans:manage") });
     revalidatePath("/", "layout");
     sendEmailsLater();
     const { t } = await getI18n();

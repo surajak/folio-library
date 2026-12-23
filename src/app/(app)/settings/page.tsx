@@ -1,12 +1,12 @@
-import { Building2, DatabaseZap, Mail } from "lucide-react";
-import { DEMO_MODE } from "@/auth";
+import { Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/books/bits";
 import { emailConfigured } from "@/lib/email";
 import { getI18n } from "@/i18n/server";
 import { requirePermissionPage } from "@/lib/session";
-import { NewLibraryForm, ResetDemoButton, SettingsForm } from "./settings-forms";
+import { isDemoMode } from "@/lib/mode";
+import { SettingsForm } from "./settings-forms";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -26,6 +26,7 @@ export default async function SettingsPage() {
 
       <SettingsForm
         key={l.id}
+        isDemoMode={isDemoMode}
         initial={{
           name: l.name,
           tagline: l.tagline ?? "",
@@ -42,35 +43,6 @@ export default async function SettingsPage() {
         }}
       />
 
-      <Card id="new-library" className="scroll-mt-20">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Building2 className="size-5 text-primary" /> {t("settings.libraries")}
-          </CardTitle>
-          <CardDescription>{t("settings.librariesBody")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <ul className="divide-y rounded-lg border">
-            {user.libraries.map((lib) => (
-              <li key={lib.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                <span className="min-w-0">
-                  <span className="block font-medium">{lib.name}</span>
-                  {lib.tagline && <span className="block truncate text-xs text-muted-foreground">{lib.tagline}</span>}
-                </span>
-                <span className="flex items-center gap-2">
-                  {lib.id === l.id && <Badge>{t("settings.current")}</Badge>}
-                  <Badge variant="secondary">{t(`roles.${lib.role}`)}</Badge>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{t("settings.openNew")}</p>
-            <NewLibraryForm />
-            <p className="text-xs text-muted-foreground">{t("settings.openNewHint")}</p>
-          </div>
-        </CardContent>
-      </Card>
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
@@ -94,19 +66,6 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
 
-        {DEMO_MODE && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <DatabaseZap className="size-5 text-primary" /> {t("settings.demoData")}
-              </CardTitle>
-              <CardDescription>{t("settings.demoDataBody")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ResetDemoButton />
-            </CardContent>
-          </Card>
-        )}
       </div>
     </div>
   );

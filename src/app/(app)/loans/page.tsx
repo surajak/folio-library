@@ -13,8 +13,14 @@ import { fines, holds, loans } from "@/lib/db/schema";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { BorrowReservedButton, CancelHoldButton, CheckInButton, MarkLostButton, RenewButton } from "../books/[id]/book-actions";
+import { CancelHoldButton, CheckInButton, MarkLostButton, RenewButton, ReturnRequestControl } from "../books/[id]/book-actions";
 import { DeskCheckIn } from "./desk-check-in";
+import { PendingRequests } from "./pending-requests";
+import { MyRequests } from "./my-requests";
+import { PendingReturnRequests } from "./pending-return-requests";
+import { MyReturnRequests } from "./my-return-requests";
+import { listMemberRequests, listPendingRequests } from "@/lib/borrow-requests";
+import { listMemberReturnRequests, listPendingReturnRequests } from "@/lib/return-requests";
 import { getI18n } from "@/i18n/server";
 import type { Translator } from "@/i18n";
 
@@ -49,30 +55,38 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   const i18n = await getI18n();
   const { t, rich, money, date } = i18n;
 
-  const [myLoans, myHolds, myHistory, myFines] = await Promise.all([
+  const [myLoans, myHolds, myHistory, myFines, myRequests, myReturnRequests] = await Promise.all([
     db.query.loans.findMany({
-      where: and(eq(loans.libraryId, lib.id), eq(loans.userId, user.id), isNull(loans.returnedAt)),
+      where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)),
       with: { book: true, copy: { columns: { barcode: true } } },
       orderBy: asc(loans.dueAt),
     }),
     db.query.holds.findMany({
-      where: and(eq(holds.libraryId, lib.id), eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])),
+      where: and(eq(holds.userId, user.id), inArray(holds.status, ["waiting", "ready"])),
       with: { book: true },
       orderBy: asc(holds.createdAt),
     }),
     db.query.loans.findMany({
-      where: and(eq(loans.libraryId, lib.id), eq(loans.userId, user.id), isNotNull(loans.returnedAt)),
+      where: and(eq(loans.userId, user.id), isNotNull(loans.returnedAt)),
       with: { book: true },
       orderBy: desc(loans.returnedAt),
       limit: 12,
     }),
     db.query.fines.findMany({
-      where: and(eq(fines.libraryId, lib.id), eq(fines.userId, user.id)),
+      where: eq(fines.userId, user.id),
       with: { loan: { with: { book: { columns: { title: true } } } } },
       orderBy: [sql`case when ${fines.status} = 'open' then 0 else 1 end`, desc(fines.createdAt)],
       limit: 10,
     }),
+    listMemberRequests(db, user.id),
+    listMemberReturnRequests(db, user.id),
   ]);
+
+  const pendingReturnByLoan = new Map(
+    myReturnRequests
+      .filter((r) => r.status === "pending")
+      .map((r) => [r.loanId, { id: r.id, expiresAt: r.expiresAt.toISOString() }]),
+  );
 
   const tabs = staff && (
     <div className="flex rounded-lg border bg-card p-1 text-sm">
@@ -92,24 +106,34 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   );
 
   if (view === "desk") {
-    const [active, queue] = await Promise.all([
+    const [active, queue, pendingRequests, pendingReturnRequests] = await Promise.all([
       db.query.loans.findMany({
-        where: and(eq(loans.libraryId, lib.id), isNull(loans.returnedAt), overdueOnly ? lt(loans.dueAt, new Date()) : undefined),
+        where: and(isNull(loans.returnedAt), overdueOnly ? lt(loans.dueAt, new Date()) : undefined),
         with: { book: true, user: true, copy: { columns: { barcode: true } } },
         orderBy: asc(loans.dueAt),
       }),
       db.query.holds.findMany({
-        where: and(eq(holds.libraryId, lib.id), inArray(holds.status, ["waiting", "ready"])),
+        where: inArray(holds.status, ["waiting", "ready"]),
         with: { book: true, user: true },
         orderBy: asc(holds.createdAt),
       }),
+      listPendingRequests(db),
+      listPendingReturnRequests(db),
     ]);
     const overdueCount = active.filter((l) => l.dueAt < new Date()).length;
 
     return (
       <>
         <PageHeader title={t("nav.loans")} description={t("loansPage.deskDescription", { library: lib.name })} actions={tabs} />
+        {pendingReturnRequests.length > 0 && (
+          <div className="mb-4">
+            <PendingReturnRequests requests={pendingReturnRequests} />
+          </div>
+        )}
         <DeskCheckIn example={active[0]?.copy.barcode} />
+        <div className="mb-4">
+          <PendingRequests requests={pendingRequests} />
+        </div>
         <div className="mb-4 flex gap-2 text-sm">
           <Link href="/loans" className={cn("rounded-full border px-3 py-1", !overdueOnly && "border-primary bg-accent text-accent-foreground")}>
             {t("loansPage.allActive")}
@@ -181,11 +205,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                     </TableCell>
                     <TableCell>{h.user.name ?? h.user.email}</TableCell>
                     <TableCell>
-                      {h.status === "ready" ? (
-                        <Badge className="bg-success/15 text-success">{h.expiresAt ? t("loansPage.pickupUntil", { date: h.expiresAt }) : t("bookPage.readySoon")}</Badge>
-                      ) : (
-                        <span className="text-sm text-muted-foreground">{t("loansPage.waitingSince", { date: h.createdAt })}</span>
-                      )}
+                      <span className="text-sm text-muted-foreground">{t("loansPage.waitingSince", { date: h.createdAt })}</span>
                     </TableCell>
                     <TableCell className="text-right">
                       <CancelHoldButton holdId={h.id} />
@@ -254,7 +274,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                         <DueLabel dueAt={l.dueAt} i18n={i18n} />
                         <div className="flex gap-1">
                           <RenewButton loanId={l.id} disabled={l.renewals >= lib.maxRenewals} />
-                          <CheckInButton loanId={l.id} label={t("bookActions.return")} />
+                          <ReturnRequestControl loanId={l.id} request={pendingReturnByLoan.get(l.id) ?? null} />
                         </div>
                       </div>
                     </div>
@@ -265,6 +285,11 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
           </div>
         )}
       </section>
+
+      <div className="mt-10 space-y-6">
+        <MyRequests requests={myRequests} />
+        <MyReturnRequests requests={myReturnRequests} />
+      </div>
 
       <section className="mt-10 space-y-4">
         <h2 className="flex items-center gap-2 text-xl font-semibold">
@@ -281,14 +306,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                   {h.book.title}
                 </Link>
                 <div className="flex items-center gap-2">
-                  {h.status === "ready" ? (
-                    <>
-                      <Badge className="bg-success/15 text-success">{h.expiresAt ? t("bookActions.reservedUntil", { date: h.expiresAt }) : t("bookActions.reserved")}</Badge>
-                      <BorrowReservedButton bookId={h.book.id} />
-                    </>
-                  ) : (
-                    <Badge variant="secondary">{t("loansPage.waitingSince", { date: h.createdAt })}</Badge>
-                  )}
+                  <Badge variant="secondary">{t("loansPage.waitingSince", { date: h.createdAt })}</Badge>
                   <CancelHoldButton holdId={h.id} />
                 </div>
               </li>
@@ -352,7 +370,13 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
             {myHistory.map((l) => (
               <li key={l.id}>
                 <Link href={`/books/${l.book.id}`} className="group block space-y-1.5">
-                  <BookCover title={l.book.title} author={l.book.author} coverUrl={l.book.coverUrl} size="sm" />
+                  <BookCover
+                    title={l.book.title}
+                    author={l.book.author}
+                    coverUrl={l.book.coverUrl}
+                    size="sm"
+                    className="transition-transform duration-200 group-hover:-translate-y-1 group-hover:rotate-[-0.6deg]"
+                  />
                   <p className="line-clamp-1 text-xs font-medium group-hover:text-primary">{l.book.title}</p>
                   <p className="text-[0.7rem] text-muted-foreground">{t("loansPage.returnedOn", { date: l.returnedAt! })}</p>
                 </Link>

@@ -5,15 +5,16 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "vercel-build": "tsx scripts/db-setup.ts && next build",
+    "vercel-build": "tsx --conditions=react-server scripts/db-setup.ts && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:setup": "tsx scripts/db-setup.ts",
-    "db:reset": "tsx scripts/db-setup.ts --reset"
+    "db:setup": "tsx --conditions=react-server scripts/db-setup.ts",
+    "db:reset": "tsx --conditions=react-server scripts/db-setup.ts --reset",
+    "admin:grant": "tsx --conditions=react-server scripts/admin-grant.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",

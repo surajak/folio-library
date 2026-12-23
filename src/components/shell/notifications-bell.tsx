@@ -5,35 +5,62 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Bell, BellRing, CalendarClock, CheckCheck, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { markNotificationsRead, switchLibrary } from "@/lib/actions/library";
+import { markNotificationsRead } from "@/lib/actions/library";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
 
 export type NotificationItem = {
   id: string;
-  kind: "due_soon" | "overdue" | "hold_ready" | "fine";
+  kind:
+    | "due_soon"
+    | "overdue"
+    | "hold_ready"
+    | "fine"
+    | "request_fulfilled"
+    | "request_withdrawn"
+    | "request_expired"
+    | "return_confirmed"
+    | "return_withdrawn"
+    | "return_expired";
   title: string;
   body: string;
   href: string | null;
   library: string;
-  libraryId: string;
   read: boolean;
   createdAt: string;
 };
 
-const ICON = { due_soon: CalendarClock, overdue: AlertTriangle, hold_ready: BellRing, fine: Receipt };
-const TONE = { due_soon: "text-warning", overdue: "text-destructive", hold_ready: "text-success", fine: "text-primary" };
+const ICON = {
+  due_soon: CalendarClock,
+  overdue: AlertTriangle,
+  hold_ready: BellRing,
+  fine: Receipt,
+  request_fulfilled: CheckCheck,
+  request_withdrawn: Bell,
+  request_expired: CalendarClock,
+  return_confirmed: CheckCheck,
+  return_withdrawn: Bell,
+  return_expired: CalendarClock,
+};
+const TONE = {
+  due_soon: "text-warning",
+  overdue: "text-destructive",
+  hold_ready: "text-success",
+  fine: "text-primary",
+  request_fulfilled: "text-success",
+  request_withdrawn: "text-warning",
+  request_expired: "text-muted-foreground",
+  return_confirmed: "text-success",
+  return_withdrawn: "text-warning",
+  return_expired: "text-muted-foreground",
+};
 
 export function NotificationsBell({
   items,
   unread,
-  multiLibrary,
-  currentLibraryId,
 }: {
   items: NotificationItem[];
   unread: number;
-  multiLibrary: boolean;
-  currentLibraryId: string;
 }) {
   const router = useRouter();
   const { t, relative } = useI18n();
@@ -82,8 +109,6 @@ export function NotificationsBell({
                       setOpen(false);
                       start(async () => {
                         if (!n.read) await markNotificationsRead([n.id]);
-                        // Links point into the library the notice came from.
-                        if (n.libraryId !== currentLibraryId) await switchLibrary(n.libraryId);
                         if (n.href) router.push(n.href);
                         router.refresh();
                       });
@@ -95,7 +120,6 @@ export function NotificationsBell({
                       <span className="block text-xs text-muted-foreground">{n.body}</span>
                       <span className="block text-[0.7rem] text-muted-foreground">
                         {relative(n.createdAt)}
-                        {multiLibrary ? ` · ${n.library}` : ""}
                       </span>
                     </span>
                     {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label={t("notifications.unread")} />}

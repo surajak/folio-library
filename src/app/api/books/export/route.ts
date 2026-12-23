@@ -8,7 +8,7 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user || !can(user.role, "books:manage")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const books = await searchBooks({ libraryId: user.library.id, sort: "title", limit: 100000 });
+  const books = await searchBooks({ sort: "title", limit: 100000 });
   const csv = toCsv([
     ["title", "author", "isbn", "genre", "year", "publisher", "pages", "language", "copies", "available", "shelf", "tags", "cover_url", "avg_rating", "times_borrowed"],
     ...books.map((b) => [

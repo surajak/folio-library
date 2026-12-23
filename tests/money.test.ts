@@ -35,8 +35,8 @@ describe("overdue fines", () => {
 });
 
 describe("formatting", () => {
-  it("formats cents in the library's currency", () => {
-    expect(formatMoney(150)).toBe("$1.50");
-    expect(formatMoney(2000, "EUR")).toBe("€20.00");
+  it("formats paise as Indian Rupees with en-IN grouping", () => {
+    expect(formatMoney(150)).toBe("₹1.50");
+    expect(formatMoney(123456789)).toBe("₹12,34,567.89");
   });
 });

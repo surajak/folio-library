@@ -11,6 +11,7 @@ import { getPublicBook } from "@/lib/public-catalog";
 import { cn } from "@/lib/utils";
 import { getI18n } from "@/i18n/server";
 import type { MessageKey } from "@/i18n";
+import { catalogFilterHref } from "@/lib/catalog-links";
 
 export async function generateMetadata({ params }: PageProps<"/catalog/[id]">) {
   const data = await getPublicBook((await params).id);
@@ -23,7 +24,7 @@ export default async function PublicBookPage({ params }: PageProps<"/catalog/[id
   if (!data) notFound();
   const { book, library, nextDue, reviews, similar } = data;
   const { t, date, relative } = await getI18n();
-  const back = `/catalog?library=${library.slug}`;
+  const back = "/catalog";
 
   const meta: { icon: typeof Hash; label: MessageKey; value: string | number | null }[] = [
     { icon: Hash, label: "bookFields.isbn", value: book.isbn },
@@ -65,14 +66,14 @@ export default async function PublicBookPage({ params }: PageProps<"/catalog/[id
         <div className="min-w-0 space-y-8">
           <div className="space-y-3">
             {book.genre && (
-              <Link href={`${back}&genre=${encodeURIComponent(book.genre)}`} className="text-sm font-medium text-primary hover:underline">
+              <Link href={catalogFilterHref("genre", book.genre)} className="text-sm font-medium text-primary hover:underline">
                 {book.genre}
               </Link>
             )}
             <h1 className="text-4xl leading-tight font-semibold text-balance">{book.title}</h1>
             <p className="text-lg text-muted-foreground">
               {t("bookPage.by")}{" "}
-              <Link href={`${back}&q=${encodeURIComponent(book.author)}`} className="text-foreground hover:text-primary hover:underline">
+              <Link href={catalogFilterHref("q", book.author)} className="text-foreground hover:text-primary hover:underline">
                 {book.author}
               </Link>
             </p>
@@ -90,7 +91,7 @@ export default async function PublicBookPage({ params }: PageProps<"/catalog/[id
             <div className="flex flex-wrap gap-2">
               {book.tags.map((tag) => (
                 <Badge key={tag} variant="secondary" asChild>
-                  <Link href={`${back}&q=${encodeURIComponent(tag)}`}>#{tag}</Link>
+                  <Link href={catalogFilterHref("q", tag)}>#{tag}</Link>
                 </Badge>
               ))}
             </div>

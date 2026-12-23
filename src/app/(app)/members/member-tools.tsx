@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { HandCoins, Loader2, Receipt, UserPlus, XCircle } from "lucide-react";
+import { HandCoins, Loader2, Receipt, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { chargeFine, settleFine } from "@/lib/actions/fines";
-import { addPerson } from "@/lib/actions/misc";
 import type { ActionResult } from "@/lib/actions/result";
 import { useI18n } from "@/i18n/client";
 
@@ -91,7 +90,7 @@ export function ChargeFineDialog({ members, currency }: { members: { id: string;
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="fine-amount">{t("members.amountIn", { currency })}</Label>
-              <Input id="fine-amount" inputMode="decimal" placeholder="3.50" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+              <Input id="fine-amount" inputMode="numeric" placeholder="25" value={amount} onChange={(e) => setAmount(e.target.value)} required />
             </div>
             <div className="grid gap-1.5">
               <Label>{t("members.reason")}</Label>
@@ -125,69 +124,3 @@ export function ChargeFineDialog({ members, currency }: { members: { id: string;
   );
 }
 
-export function AddPersonDialog({ libraryName }: { libraryName: string }) {
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [role, setRole] = useState<"member" | "librarian" | "admin">("member");
-  const { pending, run } = useRun();
-  const { t } = useI18n();
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>
-          <UserPlus /> {t("members.addPerson")}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("members.addTitle", { library: libraryName })}</DialogTitle>
-          <DialogDescription>{t("members.addBody")}</DialogDescription>
-        </DialogHeader>
-        <form
-          id="person-form"
-          className="grid gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(() => addPerson({ email, name, role }), () => {
-              setOpen(false);
-              setEmail("");
-              setName("");
-              setRole("member");
-            });
-          }}
-        >
-          <div className="grid gap-1.5">
-            <Label htmlFor="person-email">{t("members.email")}</Label>
-            <Input id="person-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="person-name">{t("members.name")}</Label>
-            <Input id="person-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("members.optional")} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label>{t("members.role")}</Label>
-            <Select value={role} onValueChange={(v) => setRole(v as typeof role)}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="member">{t("roles.member")}</SelectItem>
-                <SelectItem value="librarian">{t("roles.librarian")}</SelectItem>
-                <SelectItem value="admin">{t("roles.admin")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </form>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" form="person-form" disabled={pending}>
-            {pending && <Loader2 className="animate-spin" />} {t("members.add")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}

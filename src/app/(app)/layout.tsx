@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { AppShell } from "@/components/shell/app-shell";
 import { getDb } from "@/lib/db/client";
-import { holds, libraries, loans, notifications } from "@/lib/db/schema";
+import { libraries, loans, notifications } from "@/lib/db/schema";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { getI18n } from "@/i18n/server";
@@ -12,22 +12,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const db = await getDb();
   const i18n = await getI18n();
   const staff = can(user.role, "loans:manage");
-  const lib = user.library.id;
-
-  // Little red counters in the sidebar: overdue loans (staff) or your own overdue + ready holds.
-  const [[overdue], [ready], recent, [{ unread }]] = await Promise.all([
+  // Little red counters in the sidebar: overdue loans (staff-wide or your own).
+  const [[overdue], recent, [{ unread }]] = await Promise.all([
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(loans)
-      .where(and(eq(loans.libraryId, lib), isNull(loans.returnedAt), lt(loans.dueAt, new Date()), staff ? undefined : eq(loans.userId, user.id))),
-    db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(holds)
-      .where(and(eq(holds.libraryId, lib), eq(holds.status, "ready"), eq(holds.userId, user.id))),
+      .where(and(isNull(loans.returnedAt), lt(loans.dueAt, new Date()), staff ? undefined : eq(loans.userId, user.id))),
     db
       .select({ n: notifications, library: libraries.name })
       .from(notifications)
-      .innerJoin(libraries, eq(libraries.id, notifications.libraryId))
+      .innerJoin(libraries, sql`true`)
       .where(eq(notifications.userId, user.id))
       .orderBy(sql`${notifications.readAt} is not null`, desc(notifications.createdAt))
       .limit(15),
@@ -40,7 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AppShell
       user={user}
-      badges={{ "/loans": overdue.n + ready.n }}
+      badges={{ "/loans": overdue.n }}
       notifications={{
         unread,
         items: recent.map(({ n, library }) => ({
@@ -50,7 +44,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           body: renderStored(i18n, n.i18n?.body, n.body),
           href: n.href,
           library,
-          libraryId: n.libraryId,
           read: Boolean(n.readAt),
           createdAt: n.createdAt.toISOString(),
         })),

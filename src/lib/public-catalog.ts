@@ -28,17 +28,6 @@ const libraryColumns = {
   maxRenewals: libraries.maxRenewals,
 };
 
-export async function listPublicLibraries(): Promise<PublicLibrary[]> {
-  const db = await getDb();
-  return db.select(libraryColumns).from(libraries).orderBy(asc(libraries.createdAt));
-}
-
-/** The library a public page shows: the one named in the URL, else the first. */
-export async function resolvePublicLibrary(slug: string | undefined) {
-  const all = await listPublicLibraries();
-  return { libraries: all, library: all.find((l) => l.slug === slug) ?? all[0] ?? null };
-}
-
 export async function getPublicBook(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const db = await getDb();
@@ -50,7 +39,7 @@ export async function getPublicBook(id: string) {
   const book = withAvailability(row);
 
   const [[library], [{ nextDue }], recentReviews, similar] = await Promise.all([
-    db.select(libraryColumns).from(libraries).where(eq(libraries.id, book.libraryId)),
+    db.select(libraryColumns).from(libraries).orderBy(asc(libraries.createdAt), asc(libraries.id)).limit(1),
     db
       .select({ nextDue: min(loans.dueAt) })
       .from(loans)

@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { aiEnabled, librarianSystemPrompt } from "@/lib/ai";
 import { getDb } from "@/lib/db/client";
 import { loans } from "@/lib/db/schema";
@@ -19,9 +19,9 @@ export default async function AssistantPage({ searchParams }: PageProps<"/assist
   const db = await getDb();
   const i18n = await getI18n();
   const [catalogue, history] = await Promise.all([
-    searchBooks({ libraryId: user.library.id, sort: "title", limit: 400 }),
+    searchBooks({ sort: "title", limit: 400 }),
     db.query.loans.findMany({
-      where: and(eq(loans.libraryId, user.library.id), eq(loans.userId, user.id)),
+      where: eq(loans.userId, user.id),
       with: { book: { columns: { title: true, author: true } } },
       orderBy: desc(loans.borrowedAt),
       limit: 25,
@@ -29,8 +29,7 @@ export default async function AssistantPage({ searchParams }: PageProps<"/assist
   ]);
 
   // Only catalogue data and book titles go to the AI: no names or emails.
-  const system = librarianSystemPrompt({
-    library: user.library,
+  const system = await librarianSystemPrompt({
     today: new Date().toDateString(),
     language: LANGUAGE_NAMES[i18n.locale],
     catalogue: catalogue

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -7,11 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/books/bits";
 import { initials } from "@/lib/format";
 import { getDb } from "@/lib/db/client";
-import { fines, memberships, users } from "@/lib/db/schema";
+import { fines, users, type Role } from "@/lib/db/schema";
 import { can, PERMISSIONS } from "@/lib/permissions";
 import { requirePermissionPage } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { AddPersonDialog, ChargeFineDialog, FineButtons } from "./member-tools";
+import { isDemoMode } from "@/lib/mode";
+import { AddPersonDialog } from "@/demo/person-dialog";
+import { ChargeFineDialog, FineButtons } from "./member-tools";
 import { RoleSelect } from "./role-select";
 import { getI18n } from "@/i18n/server";
 
@@ -29,11 +31,11 @@ export default async function MembersPage() {
   const { t, money, date } = await getI18n();
   const m = (cents: number) => money(cents, lib.currency);
 
-  // Fully qualified on purpose (see the note in lib/library.ts), and scoped to this library.
-  const activeSql = sql<number>`(select count(*)::int from loans l where l.user_id = "users"."id" and l.library_id = ${lib.id} and l.returned_at is null)`;
-  const overdueSql = sql<number>`(select count(*)::int from loans l where l.user_id = "users"."id" and l.library_id = ${lib.id} and l.returned_at is null and l.due_at < now())`;
-  const totalSql = sql<number>`(select count(*)::int from loans l where l.user_id = "users"."id" and l.library_id = ${lib.id})`;
-  const owedSql = sql<number>`(select coalesce(sum(f.amount_cents), 0)::int from fines f where f.user_id = "users"."id" and f.library_id = ${lib.id} and f.status = 'open')`;
+  // Fully qualified on purpose (see the note in lib/library.ts).
+  const activeSql = sql<number>`(select count(*)::int from loans l where l.user_id = "users"."id" and l.returned_at is null)`;
+  const overdueSql = sql<number>`(select count(*)::int from loans l where l.user_id = "users"."id" and l.returned_at is null and l.due_at < now())`;
+  const totalSql = sql<number>`(select count(*)::int from loans l where l.user_id = "users"."id")`;
+  const owedSql = sql<number>`(select coalesce(sum(f.amount_cents), 0)::int from fines f where f.user_id = "users"."id" and f.status = 'open')`;
 
   const [rows, openFines] = await Promise.all([
     db
@@ -42,24 +44,24 @@ export default async function MembersPage() {
         name: users.name,
         email: users.email,
         image: users.image,
-        role: memberships.role,
+        role: users.role,
         isDemo: users.isDemo,
-        joinedAt: memberships.createdAt,
+        joinedAt: users.createdAt,
         active: activeSql,
         overdue: overdueSql,
         total: totalSql,
         owed: owedSql,
       })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(eq(memberships.libraryId, lib.id))
-      .orderBy(sql`case ${memberships.role} when 'admin' then 0 when 'librarian' then 1 else 2 end`, asc(users.name)),
+      .from(users)
+      .where(sql`${users.role} is not null`)
+      .orderBy(sql`case ${users.role} when 'admin' then 0 when 'librarian' then 1 else 2 end`, asc(users.name)),
     db.query.fines.findMany({
-      where: and(eq(fines.libraryId, lib.id), eq(fines.status, "open")),
+      where: eq(fines.status, "open"),
       with: { user: { columns: { name: true, email: true } }, loan: { with: { book: { columns: { id: true, title: true } } } } },
       orderBy: desc(fines.createdAt),
     }),
   ]);
+  const members = rows.filter((u): u is (typeof rows)[number] & { role: Role } => u.role !== null);
   const totalOwed = openFines.reduce((s, f) => s + f.amountCents, 0);
 
   return (
@@ -69,8 +71,8 @@ export default async function MembersPage() {
         description={`${t("members.description", { library: lib.name })} ${isAdmin ? t("members.rolesNote") : t("members.adminsOnly")}`}
         actions={
           <div className="flex flex-wrap gap-2">
-            {canFine && <ChargeFineDialog currency={lib.currency} members={rows.map((r) => ({ id: r.id, name: r.name ?? r.email }))} />}
-            {isAdmin && <AddPersonDialog libraryName={lib.name} />}
+            {canFine && <ChargeFineDialog currency={lib.currency} members={members.map((r) => ({ id: r.id, name: r.name ?? r.email }))} />}
+            {isDemoMode && isAdmin && <AddPersonDialog libraryName={lib.name} />}
           </div>
         }
       />
@@ -80,7 +82,7 @@ export default async function MembersPage() {
           <div key={r} className="rounded-xl border bg-card p-4">
             <p className="flex items-center gap-2 font-medium">
               <ShieldCheck className="size-4 text-primary" /> {t(`roles.${r}`)}
-              <span className="ml-auto text-xs font-normal text-muted-foreground">{rows.filter((x) => x.role === r).length}</span>
+              <span className="ml-auto text-xs font-normal text-muted-foreground">{members.filter((x) => x.role === r).length}</span>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{t(`roleDescriptions.${r}`)}</p>
             <p className="mt-2 flex flex-wrap gap-1">
@@ -110,7 +112,7 @@ export default async function MembersPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((u) => (
+            {members.map((u) => (
               <TableRow key={u.id}>
                 <TableCell>
                   <div className="flex items-center gap-3">

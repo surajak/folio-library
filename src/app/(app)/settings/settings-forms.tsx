@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, RotateCcw, Save } from "lucide-react";
+import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -19,8 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createLibrary, resetDemoData, updateLibrarySettings } from "@/lib/actions/library";
+
+import { updateLibrarySettings } from "@/lib/actions/library";
+import { resetDemoAction } from "@/demo/actions";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
 
@@ -49,7 +50,7 @@ function Field({ label, hint, className, children }: { label: string; hint?: str
   );
 }
 
-export function SettingsForm({ initial }: { initial: SettingsValues }) {
+export function SettingsForm({ initial, isDemoMode }: { initial: SettingsValues; isDemoMode: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const [v, setV] = useState(initial);
@@ -57,7 +58,7 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
   const set = (k: keyof SettingsValues) => (e: React.ChangeEvent<HTMLInputElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
   const num = (k: keyof SettingsValues, suffix?: string) => (
     <div className="relative">
-      <Input inputMode="decimal" value={v[k]} onChange={set(k)} className={suffix ? "pr-14" : undefined} required />
+      <Input inputMode="numeric" value={v[k]} onChange={set(k)} className={suffix ? "pr-14" : undefined} required />
       {suffix && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">{suffix}</span>}
     </div>
   );
@@ -68,7 +69,7 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await updateLibrarySettings({ ...v, currency: v.currency as "USD" | "CAD" | "EUR" | "GBP" });
+          const res = await updateLibrarySettings({ ...v, currency: "INR" });
           if (res.ok) {
             toast.success(res.message);
             router.refresh();
@@ -111,29 +112,20 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label={t("settings.currency")}>
-            <Select value={v.currency} onValueChange={(c) => setV((s) => ({ ...s, currency: c }))}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["USD", "CAD", "EUR", "GBP"].map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <p className="flex h-9 items-center rounded-md border border-input bg-muted/40 px-3 text-sm font-medium">
+              ₹ INR
+            </p>
           </Field>
-          <Field label={t("settings.finePerDay")}>{num("finePerDay", v.currency)}</Field>
+          <Field label={t("settings.finePerDay")}>{num("finePerDay", "₹")}</Field>
           <Field label={t("fields.fineGraceDays")} hint={t("settings.graceHint")}>
             {num("fineGraceDays", t("settings.unitDays"))}
           </Field>
           <Field label={t("settings.maxPerLoan")} hint={t("settings.maxHint")}>
-            {num("maxFine", v.currency)}
+            {num("maxFine", "₹")}
           </Field>
-          <Field label={t("fields.lostItemFee")}>{num("lostItemFee", v.currency)}</Field>
+          <Field label={t("fields.lostItemFee")}>{num("lostItemFee", "₹")}</Field>
           <Field label={t("settings.pauseWhen")} hint={t("settings.pauseHint")}>
-            {num("blockAt", v.currency)}
+            {num("blockAt", "₹")}
           </Field>
         </CardContent>
       </Card>
@@ -143,83 +135,58 @@ export function SettingsForm({ initial }: { initial: SettingsValues }) {
           {pending ? <Loader2 className="animate-spin" /> : <Save />} {t("settings.save")}
         </Button>
       </div>
+      {isDemoMode && <ResetDemoButton />}
     </form>
   );
 }
 
-export function NewLibraryForm() {
+function ResetDemoButton() {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [tagline, setTagline] = useState("");
   const [pending, start] = useTransition();
   const { t } = useI18n();
+
   return (
-    <form
-      className="grid gap-4 sm:grid-cols-[2fr_1fr_2fr_auto] sm:items-end"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => {
-          const res = await createLibrary({ name, code, tagline });
-          if (res.ok) {
-            toast.success(res.message);
-            router.push("/settings");
-            router.refresh();
-          } else toast.error(res.error);
-        });
-      }}
-    >
-      <Field label={t("members.name")}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("settings.newNamePlaceholder")} required />
-      </Field>
-      <Field label={t("settings.prefix")}>
-        <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="EST" maxLength={5} className="font-mono" required />
-      </Field>
-      <Field label={t("settings.tagline")}>
-        <Input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder={t("members.optional")} />
-      </Field>
-      <Button type="submit" disabled={pending}>
-        {pending ? <Loader2 className="animate-spin" /> : <Building2 />} {t("settings.create")}
-      </Button>
-    </form>
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("settings.demoData")}</CardTitle>
+        <CardDescription>{t("settings.demoDataBody")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button type="button" variant="outline" disabled={pending}>
+              {pending ? <Loader2 className="animate-spin" /> : <RotateCcw />} {t("settings.resetNow")}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("settings.resetTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("settings.resetBody")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(event) => {
+                  event.preventDefault();
+                  start(async () => {
+                    const result = await resetDemoAction();
+                    if (result.ok) {
+                      toast.success(result.message);
+                      router.push("/dashboard");
+                      router.refresh();
+                    } else {
+                      toast.error(result.error);
+                    }
+                  });
+                }}
+              >
+                {t("settings.reset")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </CardContent>
+    </Card>
   );
 }
 
-export function ResetDemoButton() {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const { t } = useI18n();
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant="outline" disabled={pending}>
-          {pending ? <Loader2 className="animate-spin" /> : <RotateCcw />} {t("settings.resetNow")}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("settings.resetTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>{t("settings.resetBody")}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={(e) => {
-              e.preventDefault();
-              start(async () => {
-                const res = await resetDemoData();
-                if (res.ok) {
-                  toast.success(res.message);
-                  router.push("/dashboard");
-                  router.refresh();
-                } else toast.error(res.error);
-              });
-            }}
-          >
-            {t("settings.reset")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}

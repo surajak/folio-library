@@ -1,15 +1,17 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { BookOpenCheck, Building2, LibrarySquare, Sparkles, ScanBarcode, ShieldCheck } from "lucide-react";
-import { getCurrentUser } from "@/lib/session";
+import { auth } from "@/auth";
+import { requireUser } from "@/lib/session";
 import { getDb } from "@/lib/db/client";
 import { searchBooks } from "@/lib/library";
-import { defaultLibrary } from "@/lib/tenancy";
+import { getLibrarySettings } from "@/lib/settings";
 import { Logo } from "@/components/logo";
 import { BookCover } from "@/components/book-cover";
 import { LoginCard } from "./login-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { getI18n } from "@/i18n/server";
+import { isDemoMode } from "@/lib/mode";
 
 export async function generateMetadata() {
   const { t } = await getI18n();
@@ -17,10 +19,13 @@ export async function generateMetadata() {
 }
 
 export default async function LoginPage() {
-  if (await getCurrentUser()) redirect("/dashboard");
+  if (await auth()) {
+    await requireUser();
+    redirect("/dashboard");
+  }
   const { t } = await getI18n();
-  const lib = await defaultLibrary(await getDb());
-  const featured = lib ? (await searchBooks({ libraryId: lib.id, sort: "popular", limit: 12 })).filter((b) => b.coverUrl).slice(0, 5) : [];
+  const lib = await getLibrarySettings(await getDb());
+  const featured = lib ? (await searchBooks({ sort: "popular", limit: 12 })).filter((b) => b.coverUrl).slice(0, 5) : [];
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
@@ -56,11 +61,11 @@ export default async function LoginPage() {
           <LanguageSwitcher withLabel />
         </div>
         <Logo href="/login" className="lg:hidden" />
-        <LoginCard />
+        <LoginCard isDemoMode={isDemoMode} />
         <Link href="/catalog" className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline">
           <LibrarySquare className="size-4" /> {t("login.browsePublic")}
         </Link>
-        <p className="max-w-sm text-center text-xs text-muted-foreground">{t("login.demoNote")}</p>
+        {isDemoMode && <p className="max-w-sm text-center text-xs text-muted-foreground">{t("login.demoNote")}</p>}
       </section>
     </div>
   );

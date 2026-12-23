@@ -39,7 +39,7 @@ export async function resetDb(db: DB) {
 
 let counter = 0;
 
-/** A library with the default rules unless overridden (14 days, 5 books, $0.25/day...). */
+/** A library with the default rules unless overridden (14 days, 5 books, ₹25/day...). */
 export async function makeLibrary(db: DB, rules: Partial<typeof schema.libraries.$inferInsert> = {}) {
   counter++;
   const [lib] = await db
@@ -49,23 +49,22 @@ export async function makeLibrary(db: DB, rules: Partial<typeof schema.libraries
   return lib;
 }
 
-export async function makeUser(db: DB, libraryId: string, role: schema.Role = "member", name?: string) {
+export async function makeUser(db: DB, role: schema.Role | null = "member", name?: string) {
   counter++;
   const [user] = await db
     .insert(schema.users)
-    .values({ email: `user${counter}@test.local`, name: name ?? `User ${counter}` })
+    .values({ email: `user${counter}@test.local`, name: name ?? `User ${counter}`, role })
     .returning();
-  await db.insert(schema.memberships).values({ libraryId, userId: user.id, role });
   return user;
 }
 
-export async function makeBook(db: DB, libraryId: string, copies = 1, title?: string) {
+export async function makeBook(db: DB, copies = 1, title?: string) {
   counter++;
   const [book] = await db
     .insert(schema.books)
-    .values({ libraryId, title: title ?? `Book ${counter}`, author: "Test Author" })
+    .values({ title: title ?? `Book ${counter}`, author: "Test Author" })
     .returning();
-  const lib = await db.query.libraries.findFirst({ where: eq(schema.libraries.id, libraryId) });
+  const lib = await db.query.libraries.findFirst();
   for (let i = 0; i < copies; i++) {
     counter++;
     await db.insert(schema.copies).values({ bookId: book.id, barcode: `${lib!.code}-T${counter}` });
@@ -74,7 +73,7 @@ export async function makeBook(db: DB, libraryId: string, copies = 1, title?: st
 }
 
 /** Inserts an open loan on a free copy directly, e.g. one that is already overdue. `dueInDays` may be negative. */
-export async function makeLoan(db: DB, libraryId: string, bookId: string, userId: string, dueInDays = 14) {
+export async function makeLoan(db: DB, bookId: string, userId: string, dueInDays = 14) {
   const [copy] = await db
     .select({ id: schema.copies.id })
     .from(schema.copies)
@@ -90,16 +89,16 @@ export async function makeLoan(db: DB, libraryId: string, bookId: string, userId
   const now = Date.now();
   const [loan] = await db
     .insert(schema.loans)
-    .values({ libraryId, bookId, copyId: copy.id, userId, borrowedAt: new Date(now - 20 * DAY), dueAt: new Date(now + dueInDays * DAY) })
+    .values({ bookId, copyId: copy.id, userId, borrowedAt: new Date(now - 20 * DAY), dueAt: new Date(now + dueInDays * DAY) })
     .returning();
   return loan;
 }
 
 /** Inserts a waiting hold with an explicit timestamp so queue order is deterministic. */
-export async function makeHold(db: DB, libraryId: string, bookId: string, userId: string, minutesAgo: number) {
+export async function makeHold(db: DB, bookId: string, userId: string, minutesAgo: number) {
   const [hold] = await db
     .insert(schema.holds)
-    .values({ libraryId, bookId, userId, createdAt: new Date(Date.now() - minutesAgo * 60_000) })
+    .values({ bookId, userId, createdAt: new Date(Date.now() - minutesAgo * 60_000) })
     .returning();
   return hold;
 }

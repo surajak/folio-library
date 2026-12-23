@@ -33,7 +33,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   const lib = user.library;
   const requested = Number((await searchParams).range);
   const days: ReportRange = (REPORT_RANGES as readonly number[]).includes(requested) ? (requested as ReportRange) : 90;
-  const r = await getReport(lib.id, days);
+  const r = await getReport(days);
   const { t, date, money } = await getI18n();
   const m = (c: number) => money(c, lib.currency);
   const per = r.bucket === "month" ? t("reports.perMonth") : t("reports.perWeek");
@@ -100,7 +100,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <CardDescription>{t("reports.finesHint", { per })}</CardDescription>
           </CardHeader>
           <CardContent>
-            <FinesChart data={r.periods} bucket={r.bucket as "week" | "month"} currency={lib.currency} />
+            <FinesChart data={r.periods} bucket={r.bucket as "week" | "month"} />
           </CardContent>
         </Card>
       </div>

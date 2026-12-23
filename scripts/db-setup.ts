@@ -5,15 +5,22 @@
  *   npm run db:setup            # migrate + seed if empty
  *   npm run db:reset            # wipe + re-seed
  *
+ * In production (FOLIO_MODE=production) demo seeding is skipped: after migrations the one
+ * initial library is created from config and nothing else is touched.
+ *
  * Uses DATABASE_URL when set (e.g. Neon), otherwise the local embedded database.
  */
 import "dotenv/config";
 import path from "node:path";
+// Imported first so an invalid FOLIO_MODE throws before any database module is even loaded.
+import { isDemoMode, isProduction, productionConfig } from "../src/lib/mode";
+import { ensureInitialLibrary } from "../src/lib/bootstrap";
 import { getDb } from "../src/lib/db/client";
-import { seed, seedIfEmpty } from "../src/lib/db/seed";
 
 async function main() {
   const reset = process.argv.includes("--reset");
+  // Production config is validated up front so a missing value fails the build before any migration runs.
+  const config = isProduction ? productionConfig() : null;
   const url = process.env.DATABASE_URL;
 
   // Serverless hosts have a read-only, throwaway filesystem: the embedded database
@@ -37,7 +44,23 @@ async function main() {
 
   // For PGlite, getDb() migrates and seeds-if-empty on its own.
   const db = await getDb();
-  const result = reset ? await seed(db, { reset: true }) : await seedIfEmpty(db);
+
+  if (config) {
+    // Production: create the one initial library from config, then stop. No demo data is
+    // ever seeded and existing deployments are left untouched.
+    const lib = await ensureInitialLibrary(db, { libraryName: config.libraryName, libraryCode: config.libraryCode });
+    console.log(lib ? `✓ Created initial library "${lib.name}" (${lib.code})` : "✓ Library bootstrap skipped, existing database unchanged");
+    process.exit(0);
+  }
+
+  if (!isDemoMode) throw new Error("Demo seed refused in production mode");
+  const { seedDemo, seedDemoIfEmpty } = await import("../src/demo/seed");
+  if (reset) {
+    await seedDemo(db);
+  } else {
+    await seedDemoIfEmpty(db);
+  }
+  const result = reset ? { reset: true } : { seeded: true };
   console.log(result ? `✓ Seeded ${JSON.stringify(result)}` : "✓ Database already has data, skipped seeding");
   process.exit(0);
 }
