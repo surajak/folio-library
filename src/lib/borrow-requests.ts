@@ -56,7 +56,7 @@ export async function createBorrowRequest(db: DB, input: { bookId: string; userI
           eq(borrowRequests.bookId, input.bookId),
           eq(borrowRequests.userId, input.userId),
           eq(borrowRequests.status, "pending"),
-          sql`${borrowRequests.expiresAt} > ${now}`,
+          gt(borrowRequests.expiresAt, now),
         ),
       )
       .limit(1);

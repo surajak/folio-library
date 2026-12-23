@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db/client";
 import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type Copy, type CopyCondition, type Library, type Loan, type User } from "@/lib/db/schema";
 import { overdueFineCents } from "@/lib/money";
@@ -429,7 +429,7 @@ export async function borrowBook({
         and(
           eq(borrowRequests.bookId, bookId),
           eq(borrowRequests.status, "pending"),
-          sql`${borrowRequests.expiresAt} > ${now}`,
+          gt(borrowRequests.expiresAt, now),
         ),
       );
     const pendingRequest = pending.find((r) => r.userId === userId);
