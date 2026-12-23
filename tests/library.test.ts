@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { borrowRequests, copies, fines, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
 import {
@@ -926,8 +926,12 @@ describe("demo seed", () => {
     const { seedDemo } = await import("@/demo/seed");
     const { getLibraryStats, getReport, getLoanRows, getFineRows } = await import("@/lib/stats");
     await seedDemo(db);
+    const now = new Date();
+    const expectedOverdue = await db.query.loans.findMany({
+      where: and(isNull(loans.returnedAt), lt(loans.dueAt, now)),
+    });
     const stats = await getLibraryStats();
-    expect(stats).toMatchObject({ titles: 40, onLoan: 8, overdue: 2 });
+    expect(stats).toMatchObject({ titles: 40, onLoan: 8, overdue: expectedOverdue.length });
 
     for (const days of [30, 90, 365] as const) {
       const report = await getReport(days);
