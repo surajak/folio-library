@@ -118,9 +118,8 @@ export async function searchBookMetadata(query: MetadataQuery, options: SearchSe
 
   for (const result of googleOutcome.results) {
     const id = editionIdentity(result);
-    if (wantedIsbn && result.isbn13 === wantedIsbn) {
-      googleByIsbn.set(wantedIsbn, result);
-    }
+    const googleIsbn13 = normalizeEditionIsbn(result.isbn13).isbn13;
+    if (googleIsbn13) googleByIsbn.set(googleIsbn13, result);
     const candidate = makeCandidate(result, query, wantedIsbn);
     const existing = byIdentity.get(id);
     if (!existing || candidate.score > existing.score) byIdentity.set(id, candidate);
@@ -149,6 +148,7 @@ export async function searchBookMetadata(query: MetadataQuery, options: SearchSe
 
   const candidates = [...byIdentity.values()].sort(compareCandidates);
   const result: MetadataSearchResult = { query, candidates, providers };
-  cache.set(key, result);
+  // Never cache a degraded or total provider outage; let the next request retry.
+  if (providers.every((p) => p.ok)) cache.set(key, result);
   return result;
 }
