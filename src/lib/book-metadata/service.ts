@@ -1,3 +1,4 @@
+import "server-only";
 import { BoundedCache } from "./cache";
 import { normalizeEditionIsbn } from "./isbn";
 import { compactText, normalizeText } from "./normalize";

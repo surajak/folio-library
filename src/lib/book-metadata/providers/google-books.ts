@@ -1,3 +1,4 @@
+import "server-only";
 import { normalizeEditionIsbn } from "../isbn";
 import { extractYear, normalizeSubjects, normalizeText } from "../normalize";
 import { createCircuitBreaker, isCoolingDown, recordRateLimit, recordSuccess, type CircuitBreaker } from "../circuit-breaker";
