@@ -9,7 +9,7 @@ import type { ReturnRequestView } from "@/lib/return-requests";
 import { useI18n } from "@/i18n/client";
 
 /** Staff desk queue of live return requests: confirm or withdraw one. */
-export function PendingReturnRequests({ requests }: { requests: ReturnRequestView[] }) {
+export function PendingReturnRequests({ requests, now }: { requests: ReturnRequestView[]; now: number }) {
   const [pending, start] = useTransition();
   const { t, relative } = useI18n();
   if (!requests.length) return null;
@@ -30,7 +30,7 @@ export function PendingReturnRequests({ requests }: { requests: ReturnRequestVie
             <span className="font-medium">{r.title}</span>
             <span className="text-muted-foreground">{r.memberName}</span>
             <span className="font-mono text-xs text-muted-foreground">{r.barcode}</span>
-            <span className="text-muted-foreground">{t("loansPage.returnExpiresIn", { when: relative(new Date(r.expiresAt)) })}</span>
+            <span className="text-muted-foreground">{t("loansPage.returnExpiresIn", { when: relative(new Date(r.expiresAt), now) })}</span>
             <span className="ml-auto flex gap-2">
               <Button size="sm" disabled={pending} onClick={() => act(() => confirmReturnRequestAction(r.id))}>
                 {pending && <Loader2 className="animate-spin" />} {t("loansPage.confirmReturn")}

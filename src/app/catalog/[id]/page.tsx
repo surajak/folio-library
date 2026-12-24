@@ -52,7 +52,7 @@ export default async function PublicBookPage({ params }: PageProps<"/catalog/[id
                 <AvailabilityBadge book={book} long />
                 <span className="text-xs text-muted-foreground">{t("dashboard.copiesCount", { count: book.totalCopies })}</span>
               </div>
-              {book.available === 0 && nextDue && <p className="text-xs text-muted-foreground">{t("bookPage.nextDue", { when: relative(nextDue), date: nextDue })}</p>}
+              {book.available === 0 && nextDue && <p className="text-xs text-muted-foreground">{t("bookPage.nextDue", { when: relative(nextDue, Date.now()), date: nextDue })}</p>}
               {book.waitingHolds > 0 && <p className="text-xs text-muted-foreground">{t("publicCatalog.waiting", { count: book.waitingHolds })}</p>}
               <Button asChild className="w-full">
                 <Link href="/login">

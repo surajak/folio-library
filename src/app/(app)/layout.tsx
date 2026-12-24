@@ -31,10 +31,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt))),
   ]);
 
+  const now = Date.now();
   return (
     <AppShell
       user={user}
       badges={{ "/loans": overdue.n }}
+      now={now}
       notifications={{
         unread,
         items: recent.map(({ n, library }) => ({

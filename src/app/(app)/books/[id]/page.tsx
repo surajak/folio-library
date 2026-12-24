@@ -131,7 +131,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
               </div>
               {book.available === 0 && nextDue && !myLoan && (
                 <p className="text-xs text-muted-foreground">
-                  {t("bookPage.nextDue", { when: relative(nextDue), date: nextDue })}
+                  {t("bookPage.nextDue", { when: relative(nextDue, Date.now()), date: nextDue })}
                 </p>
               )}
               <BookActions
@@ -146,6 +146,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 freeCopies={copies.filter((c) => c.status === "active" && !c.loan).map((c) => c.barcode)}
                 loanDays={lib.loanDays}
                 maxRenewals={lib.maxRenewals}
+                now={Date.now()}
               />
             </CardContent>
           </Card>
@@ -238,7 +239,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                         {staff || h.userId === user.id ? h.user.name ?? h.user.email : t("bookPage.aMember")}
                         {h.userId === user.id && <Badge variant="secondary">{t("bookPage.you")}</Badge>}
                       </span>
-                      <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt) })}</span>
+                      <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt, Date.now()) })}</span>
                     </li>
                   ))}
                 </ol>

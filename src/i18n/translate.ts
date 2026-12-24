@@ -73,8 +73,8 @@ export function createTranslator(locale: Locale, messages: Messages, fallback?: 
 
   const number = (n: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(tag, options).format(n);
 
-  /** "3 days ago", "in 2 hours", "yesterday". */
-  const relative = (value: Date | string | number, now = Date.now()) => {
+  /** "3 days ago", "in 2 hours", "yesterday". `now` must be passed explicitly so server and client use the same reference time (avoids hydration mismatch on Vercel). */
+  const relative = (value: Date | string | number, now: number) => {
     const seconds = Math.round((new Date(value).getTime() - now) / 1000);
     const abs = Math.abs(seconds);
     const units: [Intl.RelativeTimeFormatUnit, number][] = [

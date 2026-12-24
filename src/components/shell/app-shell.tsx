@@ -108,11 +108,13 @@ export function AppShell({
   user,
   badges,
   notifications,
+  now,
   children,
 }: {
   user: CurrentUser;
   badges: Record<string, number>;
   notifications: { unread: number; items: NotificationItem[] };
+  now: number;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -171,7 +173,7 @@ export function AppShell({
                 </Link>
               </Button>
             )}
-            <NotificationsBell items={notifications.items} unread={notifications.unread} />
+            <NotificationsBell items={notifications.items} unread={notifications.unread} now={now} />
             <LanguageSwitcher />
             <ThemeToggle />
             <DropdownMenu>

@@ -61,9 +61,11 @@ type Props = {
   freeCopies: string[];
   loanDays: number;
   maxRenewals: number;
+  /** Server-side Date.now() for consistent relative-time rendering (avoids hydration mismatch). */
+  now: number;
 };
 
-export function BookActions({ bookId, available, myLoan, myHold, myRequest, myReturnRequest, staff, members, freeCopies, loanDays, maxRenewals }: Props) {
+export function BookActions({ bookId, available, myLoan, myHold, myRequest, myReturnRequest, staff, members, freeCopies, loanDays, maxRenewals, now }: Props) {
   const { pending, which, run } = useAction();
   const { t, rich, date, relative } = useI18n();
 
@@ -96,11 +98,11 @@ export function BookActions({ bookId, available, myLoan, myHold, myRequest, myRe
     primary = (
       <div className="space-y-3">
         <p className={cn("rounded-md px-3 py-2 text-sm", overdue ? "bg-destructive/10 text-destructive" : "bg-accent text-accent-foreground")}>
-          {overdue ? t("bookActions.haveItOverdue", { when: relative(due) }) : t("bookActions.haveItUntil", { date: date(due, "weekday") })}
+          {overdue ? t("bookActions.haveItOverdue", { when: relative(due, now) }) : t("bookActions.haveItUntil", { date: date(due, "weekday") })}
         </p>
         {!staff && myReturnRequest && (
           <p className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
-            {t("bookActions.returnPending", { when: relative(new Date(myReturnRequest.expiresAt)) })}
+            {t("bookActions.returnPending", { when: relative(new Date(myReturnRequest.expiresAt), now) })}
           </p>
         )}
         <div className="grid grid-cols-2 gap-2">
@@ -142,7 +144,7 @@ export function BookActions({ bookId, available, myLoan, myHold, myRequest, myRe
     primary = (
       <div className="space-y-3">
         <p className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
-          {t("bookActions.requestPending", { when: relative(new Date(myRequest.expiresAt)) })}
+          {t("bookActions.requestPending", { when: relative(new Date(myRequest.expiresAt), now) })}
         </p>
         <Button variant="outline" className="w-full" disabled={pending} onClick={() => run("withdraw", () => withdrawBorrowRequestAction(myRequest.id))}>
           <Spin show={pending && which === "withdraw"}>
@@ -289,9 +291,11 @@ function LendDialog({
 export function ReturnRequestControl({
   loanId,
   request,
+  now,
 }: {
   loanId: string;
   request: { id: string; expiresAt: string } | null;
+  now: number;
 }) {
   const { pending, which, run } = useAction();
   const { t, relative } = useI18n();
@@ -299,7 +303,7 @@ export function ReturnRequestControl({
     return (
       <div className="flex flex-col items-end gap-1">
         <span className="text-xs text-muted-foreground">
-          {t("bookActions.returnPending", { when: relative(new Date(request.expiresAt)) })}
+          {t("bookActions.returnPending", { when: relative(new Date(request.expiresAt), now) })}
         </span>
         <Button size="sm" variant="outline" disabled={pending} onClick={() => run("withdrawReturn", () => withdrawReturnRequestAction(request.id))}>
           <Spin show={pending && which === "withdrawReturn"}>

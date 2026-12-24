@@ -127,12 +127,12 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
         <PageHeader title={t("nav.loans")} description={t("loansPage.deskDescription", { library: lib.name })} actions={tabs} />
         {pendingReturnRequests.length > 0 && (
           <div className="mb-4">
-            <PendingReturnRequests requests={pendingReturnRequests} />
+            <PendingReturnRequests requests={pendingReturnRequests} now={Date.now()} />
           </div>
         )}
         <DeskCheckIn example={active[0]?.copy.barcode} />
         <div className="mb-4">
-          <PendingRequests requests={pendingRequests} />
+          <PendingRequests requests={pendingRequests} now={Date.now()} />
         </div>
         <div className="mb-4 flex gap-2 text-sm">
           <Link href="/loans" className={cn("rounded-full border px-3 py-1", !overdueOnly && "border-primary bg-accent text-accent-foreground")}>
@@ -274,7 +274,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                         <DueLabel dueAt={l.dueAt} i18n={i18n} />
                         <div className="flex gap-1">
                           <RenewButton loanId={l.id} disabled={l.renewals >= lib.maxRenewals} />
-                          <ReturnRequestControl loanId={l.id} request={pendingReturnByLoan.get(l.id) ?? null} />
+                          <ReturnRequestControl loanId={l.id} request={pendingReturnByLoan.get(l.id) ?? null} now={Date.now()} />
                         </div>
                       </div>
                     </div>
@@ -287,8 +287,8 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
       </section>
 
       <div className="mt-10 space-y-6">
-        <MyRequests requests={myRequests} />
-        <MyReturnRequests requests={myReturnRequests} />
+        <MyRequests requests={myRequests} now={Date.now()} />
+        <MyReturnRequests requests={myReturnRequests} now={Date.now()} />
       </div>
 
       <section className="mt-10 space-y-4">
