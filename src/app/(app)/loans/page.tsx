@@ -12,6 +12,7 @@ import { getDb } from "@/lib/db/client";
 import { fines, holds, loans } from "@/lib/db/schema";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
+import { getNow } from "@/lib/now";
 import { cn } from "@/lib/utils";
 import { CancelHoldButton, CheckInButton, MarkLostButton, RenewButton, ReturnRequestControl } from "../books/[id]/book-actions";
 import { DeskCheckIn } from "./desk-check-in";
@@ -38,9 +39,9 @@ function DueLabel({ dueAt, i18n: { t } }: { dueAt: Date; i18n: Translator }) {
 }
 
 /** Share of the loan period that has passed, 0-100. */
-function loanProgress(borrowedAt: Date, dueAt: Date) {
+function loanProgress(borrowedAt: Date, dueAt: Date, now: number) {
   const total = dueAt.getTime() - borrowedAt.getTime();
-  const elapsed = Math.min(Math.max(Date.now() - borrowedAt.getTime(), 0), total);
+  const elapsed = Math.min(Math.max(now - borrowedAt.getTime(), 0), total);
   return total > 0 ? (elapsed / total) * 100 : 100;
 }
 
@@ -54,7 +55,7 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
   const lib = user.library;
   const i18n = await getI18n();
   const { t, rich, money, date } = i18n;
-
+  const now = getNow();
   const [myLoans, myHolds, myHistory, myFines, myRequests, myReturnRequests] = await Promise.all([
     db.query.loans.findMany({
       where: and(eq(loans.userId, user.id), isNull(loans.returnedAt)),
@@ -127,12 +128,12 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
         <PageHeader title={t("nav.loans")} description={t("loansPage.deskDescription", { library: lib.name })} actions={tabs} />
         {pendingReturnRequests.length > 0 && (
           <div className="mb-4">
-            <PendingReturnRequests requests={pendingReturnRequests} now={Date.now()} />
+            <PendingReturnRequests requests={pendingReturnRequests} now={now} />
           </div>
         )}
         <DeskCheckIn example={active[0]?.copy.barcode} />
         <div className="mb-4">
-          <PendingRequests requests={pendingRequests} now={Date.now()} />
+          <PendingRequests requests={pendingRequests} now={now} />
         </div>
         <div className="mb-4 flex gap-2 text-sm">
           <Link href="/loans" className={cn("rounded-full border px-3 py-1", !overdueOnly && "border-primary bg-accent text-accent-foreground")}>
@@ -269,12 +270,12 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
                         </Link>
                         <p className="text-sm text-muted-foreground">{l.book.author}</p>
                       </div>
-                      <Progress value={loanProgress(l.borrowedAt, l.dueAt)} className={cn("h-1.5", overdue && "[&>div]:bg-destructive")} />
+                      <Progress value={loanProgress(l.borrowedAt, l.dueAt, now)} className={cn("h-1.5", overdue && "[&>div]:bg-destructive")} />
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <DueLabel dueAt={l.dueAt} i18n={i18n} />
                         <div className="flex gap-1">
                           <RenewButton loanId={l.id} disabled={l.renewals >= lib.maxRenewals} />
-                          <ReturnRequestControl loanId={l.id} request={pendingReturnByLoan.get(l.id) ?? null} now={Date.now()} />
+                          <ReturnRequestControl loanId={l.id} request={pendingReturnByLoan.get(l.id) ?? null} now={now} />
                         </div>
                       </div>
                     </div>
@@ -287,8 +288,8 @@ export default async function LoansPage({ searchParams }: PageProps<"/loans">) {
       </section>
 
       <div className="mt-10 space-y-6">
-        <MyRequests requests={myRequests} now={Date.now()} />
-        <MyReturnRequests requests={myReturnRequests} now={Date.now()} />
+        <MyRequests requests={myRequests} now={now} />
+        <MyReturnRequests requests={myReturnRequests} now={now} />
       </div>
 
       <section className="mt-10 space-y-4">

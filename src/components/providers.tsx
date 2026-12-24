@@ -10,7 +10,7 @@ import type { Messages } from "@/i18n/messages/en";
 export function Providers({ locale, messages, children }: { locale: Locale; messages: Messages; children: React.ReactNode }) {
   return (
     <I18nProvider locale={locale} messages={messages}>
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce="">
       <TooltipProvider delayDuration={200}>
         {children}
         <Toaster richColors position="bottom-right" />

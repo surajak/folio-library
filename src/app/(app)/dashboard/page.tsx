@@ -13,6 +13,7 @@ import { getBalance, searchBooks } from "@/lib/library";
 import { can } from "@/lib/permissions";
 import { requireUser, type CurrentUser } from "@/lib/session";
 import { getGenreBreakdown, getLibraryStats, getOverdueLoans, getRecentActivity, getTopBooks, getWeeklyLoans } from "@/lib/stats";
+import { getNow } from "@/lib/now";
 import { cn } from "@/lib/utils";
 import { GenreChart, WeeklyLoansChart } from "./charts";
 import { Recommendations, RecommendationsSkeleton } from "./recommendations";
@@ -114,7 +115,7 @@ async function MemberSection({ user }: { user: CurrentUser }) {
             <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3">
               <p className="flex items-center gap-2 text-sm">
                 <AlertTriangle className="size-4 text-destructive" />
-                <span>{rich("dashboard.wasDue", { title: <strong>{l.book.title}</strong>, when: relative(l.dueAt, Date.now()) })}</span>
+                <span>{rich("dashboard.wasDue", { title: <strong>{l.book.title}</strong>, when: relative(l.dueAt, getNow()) })}</span>
               </p>
               <Button size="sm" variant="outline" asChild>
                 <Link href="/loans?view=mine">{t("dashboard.manageLoans")}</Link>
@@ -292,7 +293,7 @@ async function StaffSection({ user }: { user: CurrentUser }) {
               {recent.map((a) => (
                 <li key={a.id} className="text-sm">
                   <p className="line-clamp-2">{renderStored(i18n, a.i18n, a.message)}</p>
-                  <p className="text-xs text-muted-foreground">{relative(a.createdAt, Date.now())}</p>
+                  <p className="text-xs text-muted-foreground">{relative(a.createdAt, getNow())}</p>
                 </li>
               ))}
             </ul>

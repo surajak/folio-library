@@ -15,6 +15,7 @@ import { borrowRequests, returnRequests, users } from "@/lib/db/schema";
 import { getBook, getSimilarBooks } from "@/lib/library";
 import { can } from "@/lib/permissions";
 import { getCurrentUser, requireUser } from "@/lib/session";
+import { getNow } from "@/lib/now";
 import { cn } from "@/lib/utils";
 import { BookActions, CheckInButton, DeleteBookButton, MarkLostButton } from "./book-actions";
 import { CopiesPanel } from "./copies-panel";
@@ -131,7 +132,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
               </div>
               {book.available === 0 && nextDue && !myLoan && (
                 <p className="text-xs text-muted-foreground">
-                  {t("bookPage.nextDue", { when: relative(nextDue, Date.now()), date: nextDue })}
+                  {t("bookPage.nextDue", { when: relative(nextDue, getNow()), date: nextDue })}
                 </p>
               )}
               <BookActions
@@ -146,7 +147,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 freeCopies={copies.filter((c) => c.status === "active" && !c.loan).map((c) => c.barcode)}
                 loanDays={lib.loanDays}
                 maxRenewals={lib.maxRenewals}
-                now={Date.now()}
+                now={getNow()}
               />
             </CardContent>
           </Card>
@@ -239,7 +240,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                         {staff || h.userId === user.id ? h.user.name ?? h.user.email : t("bookPage.aMember")}
                         {h.userId === user.id && <Badge variant="secondary">{t("bookPage.you")}</Badge>}
                       </span>
-                      <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt, Date.now()) })}</span>
+                      <span className="text-xs text-muted-foreground">{t("bookPage.joined", { when: relative(h.createdAt, getNow()) })}</span>
                     </li>
                   ))}
                 </ol>

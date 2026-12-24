@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { AppShell } from "@/components/shell/app-shell";
 import { getDb } from "@/lib/db/client";
 import { libraries, loans, notifications } from "@/lib/db/schema";
+import { getNow } from "@/lib/now";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { getI18n } from "@/i18n/server";
@@ -31,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .where(and(eq(notifications.userId, user.id), isNull(notifications.readAt))),
   ]);
 
-  const now = Date.now();
+  const now = getNow();
   return (
     <AppShell
       user={user}

@@ -72,7 +72,7 @@ export function BookActions({ bookId, available, myLoan, myHold, myRequest, myRe
   let primary: React.ReactNode;
   if (myLoan) {
     const due = new Date(myLoan.dueAt);
-    const overdue = due < new Date();
+    const overdue = due.getTime() < now;
     const returnControl = staff ? (
       <Button disabled={pending} onClick={() => run("return", () => returnBook(myLoan.id))}>
         <Spin show={pending && which === "return"}>
