@@ -35,6 +35,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const data = await getBook(id);
   if (!data) notFound();
   const { t, date, relative, money } = await getI18n();
+  const now = getNow();
   const { book, activeLoans, queue, reviews, history, copies } = data;
   const lib = user.library;
   const staff = can(user.role, "loans:manage");
@@ -252,6 +253,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 <CopiesPanel
                   bookId={book.id}
                   canEdit={canEdit}
+                  now={now}
                   copies={copies.map((c) => ({
                     id: c.id,
                     barcode: c.barcode,
