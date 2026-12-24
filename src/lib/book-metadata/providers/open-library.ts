@@ -1,0 +1,74 @@
+import { normalizeEditionIsbn } from "../isbn";
+import { extractYear, normalizeSubjects, normalizeText } from "../normalize";
+import { PROVIDER_TIMEOUT_MS, type FetchLike, type MetadataProviderResult, type MetadataQuery } from "../types";
+
+const SEARCH_URL = "https://openlibrary.org/search.json";
+const USER_AGENT = "Folio-MiniLibrary/1.0 (book metadata enrichment)";
+
+export type OpenLibraryProviderOptions = {
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+};
+
+export type OpenLibrarySearchOutcome = {
+  results: MetadataProviderResult[];
+  status: "ok" | "timeout" | "error" | "empty";
+};
+
+export function mapOpenLibraryDoc(doc: Record<string, unknown>): MetadataProviderResult | null {
+  const title = typeof doc.title === "string" ? doc.title.trim() : "";
+  if (!title) return null;
+  const isbnList = Array.isArray(doc.isbn) ? doc.isbn.filter((i): i is string => typeof i === "string") : [];
+  const isbn13 = isbnList.find((i) => normalizeEditionIsbn(i).isbn13) ? normalizeEditionIsbn(isbnList.find((i) => normalizeEditionIsbn(i).isbn13)).isbn13 ?? null : null;
+  const isbn10 = isbnList.find((i) => normalizeEditionIsbn(i).isbn10) ? normalizeEditionIsbn(isbnList.find((i) => normalizeEditionIsbn(i).isbn10)).isbn10 ?? null : null;
+  const coverId = doc.cover_i;
+  const workKey = typeof doc.key === "string" ? doc.key : "";
+  return {
+    source: "open_library",
+    externalId: workKey || title,
+    title,
+    authors: Array.isArray(doc.author_name) ? doc.author_name.filter((a): a is string => typeof a === "string") : [],
+    isbn13,
+    isbn10,
+    // Open Library search gives first_publish_year for the work, not this edition's year.
+    publishedYear: null,
+    originalYear: extractYear(doc.first_publish_year as number | undefined),
+    publisher: typeof doc.publisher === "string" ? doc.publisher : Array.isArray(doc.publisher) && typeof doc.publisher[0] === "string" ? doc.publisher[0] : null,
+    pages: typeof doc.number_of_pages_median === "number" ? doc.number_of_pages_median : null,
+    language: null,
+    description: null,
+    subjects: normalizeSubjects(doc.subject as string[] | undefined),
+    coverUrl: typeof coverId === "number" ? `https://covers.openlibrary.org/b/id/${coverId}-L.jpg` : null,
+    editionKey: isbn13 ?? isbn10 ?? null,
+  };
+}
+
+export async function searchOpenLibrary(query: MetadataQuery, options: OpenLibraryProviderOptions = {}): Promise<OpenLibrarySearchOutcome> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? PROVIDER_TIMEOUT_MS;
+  const url = new URL(SEARCH_URL);
+  url.searchParams.set("limit", "10");
+  url.searchParams.set("fields", "key,title,author_name,first_publish_year,cover_i,isbn,publisher,number_of_pages_median,subject");
+
+  const isbn = normalizeEditionIsbn(query.isbn).key;
+  if (isbn) url.searchParams.set("isbn", isbn);
+  else if (normalizeText(query.title) && normalizeText(query.author)) {
+    url.searchParams.set("title", query.title!.trim());
+    url.searchParams.set("author", query.author!.trim());
+  } else if (normalizeText(query.title)) {
+    url.searchParams.set("title", query.title!.trim());
+  } else return { results: [], status: "empty" };
+
+  try {
+    const res = await fetchImpl(url.toString(), { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return { results: [], status: "error" };
+    const data = (await res.json()) as { docs?: unknown[] };
+    const results = (data.docs ?? [])
+      .map((doc) => mapOpenLibraryDoc(doc as Record<string, unknown>))
+      .filter((r): r is MetadataProviderResult => r !== null);
+    return { results, status: "ok" };
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    return { results: [], status: isTimeout ? "timeout" : "error" };
+  }
+}
