@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BookCover } from "@/components/book-cover";
 import { BarcodeScannerDialog } from "@/components/barcode-scanner";
+import { MetadataSearch } from "@/components/books/metadata-search";
+import type { MetadataCandidate } from "@/lib/book-metadata/types";
 import { createBook, updateBook } from "@/lib/actions/books";
 import { generateCatalogueEntry } from "@/lib/ai-client";
 import { aiErrorMessage } from "@/lib/ai-messages";
@@ -68,6 +70,27 @@ export function BookForm({
   const [filling, setFilling] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [filled, setFilled] = useState<Set<string>>(new Set());
+  const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
+
+  const applyCandidate = (c: MetadataCandidate) => {
+    const key = `${c.isbn13 ?? c.isbn10 ?? ""}:${c.source}:${c.externalId}:${c.title}`;
+    setSelectedCandidate(key);
+    setV((s) => ({
+      ...s,
+      title: c.title || s.title,
+      author: c.authors.join(", ") || s.author,
+      isbn: c.isbn13 || c.isbn10 || s.isbn,
+      publishedYear: c.publishedYear ? String(c.publishedYear) : s.publishedYear,
+      publisher: c.publisher || s.publisher,
+      pages: c.pages ? String(c.pages) : s.pages,
+      language: c.language || s.language,
+      description: c.description || s.description,
+      coverUrl: c.coverUrl || s.coverUrl,
+      genre: c.subjects?.[0] || s.genre,
+      tags: c.subjects?.slice(0, 6).join(", ") || s.tags,
+    }));
+    setFilled(new Set(["title", "author", "isbn", "publishedYear", "publisher", "pages", "language", "description", "coverUrl", "genre", "tags"]));
+  };
 
   const set = (k: keyof BookFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setV((s) => ({ ...s, [k]: e.target.value }));
@@ -160,6 +183,8 @@ export function BookForm({
   return (
     <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_280px]">
       <div className="space-y-6">
+        <MetadataSearch onSelect={applyCandidate} selectedId={selectedCandidate} />
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
