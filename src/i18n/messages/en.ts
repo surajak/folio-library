@@ -276,6 +276,7 @@ export const en = {
     searchNeedInput: "Enter an ISBN or a title first.",
     searchFailed: "Metadata search failed. Try again.",
     searchForbidden: "You do not have permission to search book metadata.",
+    retry: "Try again",
     noResults: "No matching editions found. Enter the details manually below.",
     providerStatus: "Sources",
     providerOk: "available",

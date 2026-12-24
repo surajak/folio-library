@@ -103,25 +103,44 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
         <CardDescription>{t("bookForm.searchDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <form onSubmit={search} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end">
+        <form
+          onSubmit={search}
+          className={`grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end${loading ? " opacity-50" : ""}`}
+        >
           <Field label={t("bookForm.searchIsbn")}>
-            <Input value={isbn} onChange={(e) => setIsbn(e.target.value)} placeholder="9788172234980" className="font-mono" inputMode="numeric" />
+            <Input
+              value={isbn}
+              onChange={(e) => setIsbn(e.target.value)}
+              placeholder="9788172234980"
+              className="font-mono"
+              inputMode="numeric"
+              disabled={loading}
+            />
           </Field>
           <Field label={t("bookForm.searchBookTitle")}>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} disabled={loading} />
           </Field>
           <Field label={t("bookForm.searchAuthor")}>
-            <Input value={author} onChange={(e) => setAuthor(e.target.value)} />
+            <Input value={author} onChange={(e) => setAuthor(e.target.value)} disabled={loading} />
           </Field>
-          <Button type="submit" disabled={loading} aria-busy={loading}>
+          <Button type="submit" disabled={loading} aria-busy={loading} className="min-w-[150px]">
             {loading ? <Loader2 className="animate-spin" /> : <Search />} {loading ? t("bookForm.searching") : t("bookForm.search")}
           </Button>
         </form>
+        {loading && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" /> {t("bookForm.searching")}
+          </div>
+        )}
 
         {error && (
-          <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
-            <AlertCircle className="size-4 shrink-0" /> {error}
-          </p>
+          <div className="flex items-center gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <div>{error}</div>
+            <Button type="button" size="sm" onClick={search} disabled={loading}>
+              {t("bookForm.retry")}
+            </Button>
+          </div>
         )}
 
         {result && (

@@ -285,6 +285,7 @@ export const it: Messages = {
     searchNeedInput: "Inserisci prima un ISBN o un titolo.",
     searchFailed: "La ricerca non è riuscita. Riprova.",
     searchForbidden: "Non hai il permesso di cercare metadati.",
+    retry: "Riprova",
     noResults: "Nessuna edizione trovata. Compila i campi qui sotto.",
     providerStatus: "Fonti",
     providerOk: "disponibile",
