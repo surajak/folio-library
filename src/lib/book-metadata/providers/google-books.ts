@@ -28,9 +28,10 @@ export type GoogleSearchOutcome = {
 };
 
 export function googleBooksQuery(query: MetadataQuery): string {
-  const parts: string[] = [];
   const isbn = normalizeEditionIsbn(query.isbn).key;
-  if (isbn) parts.push(`isbn:${isbn}`);
+  // ISBN alone identifies one edition. Adding title/author filters over-filters valid ISBN lookups.
+  if (isbn) return `isbn:${isbn}`;
+  const parts: string[] = [];
   if (normalizeText(query.title)) parts.push(`intitle:${query.title!.trim()}`);
   if (normalizeText(query.author)) parts.push(`inauthor:${query.author!.trim()}`);
   return parts.join("+");

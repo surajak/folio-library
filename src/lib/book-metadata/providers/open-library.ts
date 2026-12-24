@@ -15,12 +15,18 @@ export type OpenLibrarySearchOutcome = {
   status: "ok" | "timeout" | "error" | "empty";
 };
 
-export function mapOpenLibraryDoc(doc: Record<string, unknown>): MetadataProviderResult | null {
+export function mapOpenLibraryDoc(doc: Record<string, unknown>, requestedIsbn?: string | null): MetadataProviderResult | null {
   const title = typeof doc.title === "string" ? doc.title.trim() : "";
   if (!title) return null;
   const isbnList = Array.isArray(doc.isbn) ? doc.isbn.filter((i): i is string => typeof i === "string") : [];
-  const isbn13 = isbnList.find((i) => normalizeEditionIsbn(i).isbn13) ? normalizeEditionIsbn(isbnList.find((i) => normalizeEditionIsbn(i).isbn13)).isbn13 ?? null : null;
-  const isbn10 = isbnList.find((i) => normalizeEditionIsbn(i).isbn10) ? normalizeEditionIsbn(isbnList.find((i) => normalizeEditionIsbn(i).isbn10)).isbn10 ?? null : null;
+  // Open Library search returns a work with all edition ISBNs. If the librarian asked for a
+  // specific ISBN, prefer it over the first valid ISBN in the list, no matter its index.
+  const wanted = normalizeEditionIsbn(requestedIsbn).key ?? null;
+  const wantedMatch = wanted ? isbnList.find((i) => normalizeEditionIsbn(i).key === wanted) : undefined;
+  const chosen = wantedMatch ?? isbnList.find((i) => normalizeEditionIsbn(i).isbn13 || normalizeEditionIsbn(i).isbn10);
+  const normalized = normalizeEditionIsbn(chosen);
+  const isbn13 = normalized.isbn13 ?? null;
+  const isbn10 = normalized.isbn10 ?? null;
   const coverId = doc.cover_i;
   const workKey = typeof doc.key === "string" ? doc.key : "";
   return {
@@ -64,7 +70,7 @@ export async function searchOpenLibrary(query: MetadataQuery, options: OpenLibra
     if (!res.ok) return { results: [], status: "error" };
     const data = (await res.json()) as { docs?: unknown[] };
     const results = (data.docs ?? [])
-      .map((doc) => mapOpenLibraryDoc(doc as Record<string, unknown>))
+      .map((doc) => mapOpenLibraryDoc(doc as Record<string, unknown>, isbn))
       .filter((r): r is MetadataProviderResult => r !== null);
     return { results, status: "ok" };
   } catch (err) {

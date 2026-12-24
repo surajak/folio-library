@@ -49,9 +49,7 @@ beforeEach(() => {
 
 describe("Google Books provider", () => {
   it("builds an ISBN-first query and upgrades cover URLs", () => {
-    expect(googleBooksQuery({ isbn: "9780441013593", title: "Dune", author: "Frank Herbert" })).toBe(
-      "isbn:9780441013593+intitle:Dune+inauthor:Frank Herbert",
-    );
+    expect(googleBooksQuery({ isbn: "9780441013593", title: "Dune", author: "Frank Herbert" })).toBe("isbn:9780441013593");
     const mapped = mapGoogleItem(googleItem());
     expect(mapped?.coverUrl).toBe("https://example.com/cover?zoom=0");
     expect(mapped?.isbn13).toBe("9780441013593");
