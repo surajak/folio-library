@@ -56,8 +56,8 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MetadataSearchResult | null>(null);
 
-  const search = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const search = async (e?: React.FormEvent | React.MouseEvent | React.KeyboardEvent) => {
+    e?.preventDefault();
     if (loading) return;
     if (!isbn.trim() && !title.trim()) {
       setError(t("bookForm.searchNeedInput"));
@@ -103,14 +103,20 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
         <CardDescription>{t("bookForm.searchDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <form
-          onSubmit={search}
+        <div
           className={`grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end${loading ? " opacity-50" : ""}`}
         >
           <Field label={t("bookForm.searchIsbn")}>
             <Input
               value={isbn}
               onChange={(e) => setIsbn(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  search();
+                }
+              }}
               placeholder="9788172234980"
               className="font-mono"
               inputMode="numeric"
@@ -118,15 +124,37 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
             />
           </Field>
           <Field label={t("bookForm.searchBookTitle")}>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} disabled={loading} />
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  search();
+                }
+              }}
+              disabled={loading}
+            />
           </Field>
           <Field label={t("bookForm.searchAuthor")}>
-            <Input value={author} onChange={(e) => setAuthor(e.target.value)} disabled={loading} />
+            <Input
+              value={author}
+              onChange={(e) => setAuthor(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  search();
+                }
+              }}
+              disabled={loading}
+            />
           </Field>
-          <Button type="submit" disabled={loading} aria-busy={loading} className="min-w-[150px]">
+          <Button onClick={search} disabled={loading} aria-busy={loading} className="min-w-[150px]">
             {loading ? <Loader2 className="animate-spin" /> : <Search />} {loading ? t("bookForm.searching") : t("bookForm.search")}
           </Button>
-        </form>
+        </div>
         {loading && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-3 animate-spin" /> {t("bookForm.searching")}
