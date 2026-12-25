@@ -25,9 +25,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       className={`${inter.variable} ${fraunces.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full">
-        <Providers locale={locale} messages={getMessages(locale)}>
-          {children}
-        </Providers>
+        <Providers locale={locale} messages={getMessages(locale)}>{children}</Providers>
       </body>
     </html>
   );

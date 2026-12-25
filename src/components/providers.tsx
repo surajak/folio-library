@@ -1,6 +1,6 @@
 "use client";
 
-import { ThemeProvider } from "next-themes";
+import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nProvider } from "@/i18n/client";
@@ -10,7 +10,7 @@ import type { Messages } from "@/i18n/messages/en";
 export function Providers({ locale, messages, children }: { locale: Locale; messages: Messages; children: React.ReactNode }) {
   return (
     <I18nProvider locale={locale} messages={messages}>
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce="">
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange nonce="">
       <TooltipProvider delayDuration={200}>
         {children}
         <Toaster richColors position="bottom-right" />
