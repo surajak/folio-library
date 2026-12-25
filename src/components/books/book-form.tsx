@@ -13,6 +13,7 @@ import { BookCover } from "@/components/book-cover";
 import { BarcodeScannerDialog } from "@/components/barcode-scanner";
 import { MetadataSearch } from "@/components/books/metadata-search";
 import type { MetadataCandidate } from "@/lib/book-metadata/types";
+import { languageName } from "@/lib/language-map";
 import { createBook, updateBook } from "@/lib/actions/books";
 import { generateCatalogueEntry } from "@/lib/ai-client";
 import { aiErrorMessage } from "@/lib/ai-messages";
@@ -233,6 +234,9 @@ export function BookForm({
             </Field>
             <Field label={t("bookFields.language")}>
               <Input value={v.language} onChange={set("language")} className={hl("language")} />
+              {v.language && languageName(v.language) && languageName(v.language) !== v.language.toUpperCase() && (
+                <p className="text-xs text-muted-foreground">{languageName(v.language)}</p>
+              )}
             </Field>
             <Field label={t("bookFields.description")} className="sm:col-span-2">
               <Textarea value={v.description} onChange={set("description")} rows={5} className={hl("description")} />
@@ -244,7 +248,7 @@ export function BookForm({
         </Card>
       </div>
 
-      <div className="space-y-6">
+      <div className="space-y-6 sticky top-4">
         <BookCover title={v.title || t("bookForm.untitled")} author={v.author || t("bookForm.unknownAuthor")} coverUrl={v.coverUrl} size="lg" className="mx-auto w-48 lg:w-full" key={v.coverUrl} />
         <Card>
           <CardContent className="grid gap-4">
