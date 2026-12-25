@@ -261,8 +261,8 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
                   const exactIsbn = c.confidence === "exact-isbn";
                   const sources = c.sources.length > 1 ? t("bookForm.bothSources") : sourceLabel(c.sources[0] ?? c.source);
                   return (
-                    <li key={id} className="group relative flex flex-col gap-2 rounded-lg border border-muted bg-card p-3 sm:flex-row sm:gap-3">
-                      <div className="relative aspect-[2/3] w-16 shrink-0 rounded-lg overflow-hidden bg-muted">
+                    <li key={id} className="group relative flex flex-col gap-2 rounded-lg border border-muted bg-card p-3 sm:flex-row sm:gap-3 shadow-sm transition-all hover:shadow-lg hover:-translate-y-1 ring-1 ring-inset ring-muted/20">
+                      <div className="relative aspect-[2/3] w-20 shrink-0 rounded-lg overflow-hidden bg-muted">
                         {c.coverUrl && !selected ? (
                           <BookCover
                             title={c.title}
