@@ -1,55 +1,82 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { AlertCircle, Check, Loader2, Search } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { AlertCircle, Check, ChevronDown, ChevronUp, Loader2, ScanBarcode, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { BookCover } from "@/components/book-cover";
+import { BarcodeScannerDialog } from "@/components/barcode-scanner";
 import { useI18n } from "@/i18n/client";
 import { languageName } from "@/lib/language-map";
-import type { MetadataCandidate, MetadataSource, MetadataSearchResult, ProviderHealth } from "@/lib/book-metadata/types";
+import { normalizeEditionIsbn } from "@/lib/book-metadata/isbn";
+import type { MetadataCandidate, MetadataQuery, MetadataSearchResult, MetadataSource, ProviderHealth } from "@/lib/book-metadata/types";
 
 type Props = {
   onSelect: (candidate: MetadataCandidate) => void;
   selectedId?: string | null;
 };
 
-const sourceLabel = (source: MetadataSource) => (source === "google_books" ? "Google Books" : "Open Library");
+const VISIBLE_RESULTS = 5;
 
-type SearchCriterion = "isbn" | "title" | "author" | "none";
+export type MetadataSearchMode = { kind: "isbn"; isbn: string } | { kind: "title"; title: string };
 
-function candidateId(c: MetadataCandidate): string {
+export function detectMetadataSearchMode(raw: string): MetadataSearchMode | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const compact = trimmed.replace(/[\s-]/g, "");
+  if (/^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(compact)) {
+    const key = normalizeEditionIsbn(compact).key;
+    if (key) return { kind: "isbn", isbn: key };
+  }
+  return { kind: "title", title: trimmed };
+}
+
+export function buildMetadataSearchQuery(raw: string, author?: string): MetadataQuery | null {
+  const mode = detectMetadataSearchMode(raw);
+  if (!mode) return null;
+  if (mode.kind === "isbn") return { isbn: mode.isbn };
+  const trimmedAuthor = author?.trim();
+  return trimmedAuthor ? { title: mode.title, author: trimmedAuthor } : { title: mode.title };
+}
+
+/** Only auto-apply an ISBN search when there is exactly one unambiguous exact match. */
+export function pickAutoSelectCandidate(candidates: MetadataCandidate[]): MetadataCandidate | null {
+  const exact = candidates.filter((c) => c.confidence === "exact-isbn");
+  return exact.length === 1 ? exact[0] : null;
+}
+
+export function candidateId(c: MetadataCandidate): string {
   return `${c.isbn13 ?? c.isbn10 ?? ""}:${c.source}:${c.externalId}:${c.title}`;
 }
 
-function Row({ label, value }: { label: string; value?: string | number | null }) {
-  if (value === undefined || value === null || value === "") return null;
-  return (
-    <p className="text-xs text-muted-foreground">
-      <span className="font-medium text-foreground">{label}:</span> {value}
-    </p>
-  );
-}
+const sourceLabel = (source: MetadataSource) => (source === "google_books" ? "Google Books" : "Open Library");
 
 function ConfidenceBadge({ confidence }: { confidence: MetadataCandidate["confidence"] }) {
-  const variants: Record<string, string> = {
-    "exact-isbn": "bg-emerald-500/10 text-emerald-700 border-emerald-200",
-    high: "bg-emerald-500/10 text-emerald-700 border-emerald-200",
-    medium: "bg-amber-500/10 text-amber-700 border-amber-200",
-    low: "bg-rose-500/10 text-rose-700 border-rose-200",
+  const { t } = useI18n();
+  if (confidence === "exact-isbn") {
+    return (
+      <Badge variant="outline" className="border-emerald-200 bg-emerald-500/10 text-emerald-700">
+        {t("bookForm.exactIsbn")}
+      </Badge>
+    );
+  }
+  const labels = {
+    high: t("bookForm.confidenceHigh"),
+    medium: t("bookForm.confidenceMedium"),
+    low: t("bookForm.confidenceLow"),
   };
-  const labels: Record<string, string> = {
-    "exact-isbn": "Exact",
-    high: "High",
-    medium: "Medium",
-    low: "Low",
+  const variants = {
+    high: "border-emerald-200 bg-emerald-500/10 text-emerald-700",
+    medium: "border-amber-200 bg-amber-500/10 text-amber-700",
+    low: "border-rose-200 bg-rose-500/10 text-rose-700",
   };
   return (
-    <Badge variant="outline" className={variants[confidence] ?? "bg-muted text-muted-foreground"}>
-      {labels[confidence] ?? confidence}
+    <Badge variant="outline" className={variants[confidence]}>
+      {labels[confidence]}
     </Badge>
   );
 }
@@ -69,44 +96,228 @@ function ProviderStatus({ providers }: { providers: ProviderHealth[] }) {
   );
 }
 
-/** Ranked metadata picker backed by POST /api/books/metadata-search. Selecting fills the editable form only. */
+function CandidateDetails({ candidate }: { candidate: MetadataCandidate }) {
+  const { t } = useI18n();
+  const language = candidate.language ? languageName(candidate.language) : null;
+  const hasDetails = Boolean(
+    candidate.isbn13 || candidate.isbn10 || candidate.originalYear || candidate.pages || language || candidate.subjects?.length,
+  );
+  if (!hasDetails) return null;
+
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-medium text-foreground/80 hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="size-3.5" /> {t("bookForm.details")}
+      </summary>
+      <div className="mt-2 grid grid-cols-1 gap-x-5 gap-y-1 sm:grid-cols-2">
+        {candidate.isbn13 && (
+          <p>
+            <span className="font-medium text-foreground">ISBN-13:</span> <span className="font-mono">{candidate.isbn13}</span>
+          </p>
+        )}
+        {candidate.isbn10 && (
+          <p>
+            <span className="font-medium text-foreground">ISBN-10:</span> <span className="font-mono">{candidate.isbn10}</span>
+          </p>
+        )}
+        {candidate.originalYear && <p>{t("bookForm.originalYear", { year: candidate.originalYear })}</p>}
+        {candidate.pages && (
+          <p>
+            <span className="font-medium text-foreground">{t("bookFields.pages")}:</span> {candidate.pages}
+          </p>
+        )}
+        {language && (
+          <p>
+            <span className="font-medium text-foreground">{t("bookFields.language")}:</span> {language}
+          </p>
+        )}
+        {candidate.subjects && candidate.subjects.length > 0 && (
+          <p className="sm:col-span-2">
+            <span className="font-medium text-foreground">Subjects:</span> {candidate.subjects.slice(0, 6).join(", ")}
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function CandidateCard({
+  candidate,
+  featured,
+  selected,
+  onSelect,
+}: {
+  candidate: MetadataCandidate;
+  featured?: boolean;
+  selected: boolean;
+  onSelect: (candidate: MetadataCandidate) => void;
+}) {
+  const { t } = useI18n();
+  const sources = candidate.sources.length > 1 ? t("bookForm.bothSources") : sourceLabel(candidate.sources[0] ?? candidate.source);
+  const meta = [candidate.publishedYear ? t("bookForm.editionYear", { year: candidate.publishedYear }) : null, candidate.publisher]
+    .filter(Boolean)
+    .join(" · ");
+  const isbn = candidate.isbn13 ?? candidate.isbn10;
+
+  return (
+    <li
+      className={`flex gap-3 rounded-lg border bg-card shadow-sm transition-colors sm:gap-4 ${
+        featured ? "border-primary/30 p-4" : "border-muted p-3"
+      } ${selected ? "border-primary/50 bg-accent/30 ring-1 ring-primary/20" : ""}`}
+    >
+      <div className={`shrink-0 overflow-hidden rounded-md ${featured ? "w-24 sm:w-28" : "w-14 sm:w-16"}`}>
+        <BookCover title={candidate.title} author={candidate.authors.join(", ")} coverUrl={candidate.coverUrl} size="sm" className="size-full" />
+      </div>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className={`font-medium leading-snug ${featured ? "text-base" : "text-sm sm:text-base"}`}>{candidate.title}</h3>
+              {featured && <Badge className="border-primary/20 bg-primary/10 text-primary">{t("bookForm.bestMatch")}</Badge>}
+              <ConfidenceBadge confidence={candidate.confidence} />
+            </div>
+            {candidate.subtitle && <p className="text-xs text-muted-foreground sm:text-sm">{candidate.subtitle}</p>}
+            {candidate.authors.length > 0 && <p className="text-sm text-foreground">{candidate.authors.join(", ")}</p>}
+          </div>
+          {!featured && (
+            <Button
+              type="button"
+              size="sm"
+              variant={selected ? "secondary" : "outline"}
+              className={selected ? "border-accent bg-accent text-accent-foreground" : ""}
+              onClick={() => onSelect(candidate)}
+            >
+              {selected && <Check className="size-3.5" />}
+              {selected ? t("bookForm.selectedEdition") : t("bookForm.selectEdition")}
+            </Button>
+          )}
+        </div>
+        {(meta || isbn) && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+            {meta && <span>{meta}</span>}
+            {meta && isbn && <span aria-hidden>·</span>}
+            {isbn && <span className="font-mono">{isbn}</span>}
+          </p>
+        )}
+        <CandidateDetails candidate={candidate} />
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <p className="text-xs text-muted-foreground">{sources}</p>
+          {featured && (
+            <Button
+              type="button"
+              size="sm"
+              variant={selected ? "secondary" : "default"}
+              className={selected ? "border-accent bg-accent text-accent-foreground" : ""}
+              onClick={() => onSelect(candidate)}
+            >
+              {selected && <Check className="size-3.5" />}
+              {selected ? t("bookForm.selectedEdition") : t("bookForm.selectEdition")}
+            </Button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function SelectedSummary({
+  candidate,
+  canChange,
+  onChange,
+}: {
+  candidate: MetadataCandidate;
+  canChange: boolean;
+  onChange: () => void;
+}) {
+  const { t } = useI18n();
+  const sources = candidate.sources.length > 1 ? t("bookForm.bothSources") : sourceLabel(candidate.sources[0] ?? candidate.source);
+  const meta = [candidate.authors.join(", "), candidate.publishedYear, sources].filter(Boolean).join(" · ");
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-primary/25 bg-accent/30 p-3" role="status">
+      <div className="w-10 shrink-0 overflow-hidden rounded">
+        <BookCover title={candidate.title} author={candidate.authors.join(", ")} coverUrl={candidate.coverUrl} size="sm" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-medium text-primary">{t("bookForm.selectedEdition")}</p>
+        <p className="truncate text-sm font-medium">{candidate.title}</p>
+        <p className="truncate text-xs text-muted-foreground">{meta}</p>
+      </div>
+      {canChange && (
+        <Button type="button" size="sm" variant="outline" onClick={onChange}>
+          {t("bookForm.changeEdition")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function SearchSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3" role="status" aria-live="polite">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" /> {t("bookForm.searching")}
+      </p>
+      {[0, 1].map((i) => (
+        <div key={i} className="flex gap-4 rounded-lg border border-muted bg-card p-4">
+          <Skeleton className="aspect-[2/3] w-20 shrink-0" />
+          <div className="flex-1 space-y-2 py-1">
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="h-3 w-2/5" />
+            <Skeleton className="h-7 w-28" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Single smart search (ISBN/barcode or title) backed by POST /api/books/metadata-search. */
 export function MetadataSearch({ onSelect, selectedId }: Props) {
   const { t } = useI18n();
-  const [isbn, setIsbn] = useState("");
-  const [title, setTitle] = useState("");
+  const [query, setQuery] = useState("");
   const [author, setAuthor] = useState("");
-  const [criterion, setCriterion] = useState<SearchCriterion>("none");
+  const [showAuthor, setShowAuthor] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MetadataSearchResult | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [showResults, setShowResults] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const clearOtherFields = useCallback((keep: SearchCriterion) => {
-    if (keep !== "isbn") setIsbn("");
-    if (keep !== "title") setTitle("");
-    if (keep !== "author") setAuthor("");
-  }, []);
+  const mode = useMemo(() => detectMetadataSearchMode(query), [query]);
+  const selected = useMemo(
+    () => result?.candidates.find((c) => candidateId(c) === selectedId) ?? null,
+    [result, selectedId],
+  );
 
-  const search = useCallback(
-    async (e?: React.FormEvent | React.MouseEvent | React.KeyboardEvent) => {
-      e?.preventDefault();
-      e?.stopPropagation();
-      if (loading) return;
-      if (!isbn.trim() && !title.trim() && !author.trim()) {
+  const runSearch = useCallback(
+    async (overrideQuery?: string) => {
+      const rawQuery = (overrideQuery ?? query).trim();
+      const body = buildMetadataSearchQuery(rawQuery, author);
+      if (!body) {
         setError(t("bookForm.searchNeedInput"));
         return;
       }
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
       setLoading(true);
       setError(null);
+      setShowAll(false);
+      setShowResults(true);
+
       try {
         const res = await fetch("/api/books/metadata-search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            isbn: criterion === "isbn" ? isbn.trim() || undefined : undefined,
-            title: criterion === "title" ? title.trim() || undefined : undefined,
-            author: criterion === "author" ? author.trim() || undefined : undefined,
-          }),
+          body: JSON.stringify(body),
+          signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
         if (res.status === 403) {
           setError(t("bookForm.searchForbidden"));
           setResult(null);
@@ -117,205 +328,222 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
           setResult(null);
           return;
         }
-        setResult((await res.json()) as MetadataSearchResult);
+        const data = (await res.json()) as MetadataSearchResult;
+        if (controller.signal.aborted) return;
+        setResult(data);
+
+        if (body.isbn) {
+          const auto = pickAutoSelectCandidate(data.candidates);
+          if (auto) {
+            onSelect(auto);
+            setShowResults(false);
+          }
+        }
       } catch {
+        if (controller.signal.aborted) return;
         setError(t("bookForm.searchFailed"));
         setResult(null);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
-    [isbn, title, author, criterion, loading, t]
+    [author, onSelect, query, t],
   );
 
-  const handleIsbnChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      setIsbn(e.target.value);
-      setCriterion("isbn");
-      clearOtherFields("isbn");
-    },
-    [clearOtherFields]
-  );
-
-  const handleTitleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      setTitle(e.target.value);
-      setCriterion("title");
-      clearOtherFields("title");
-    },
-    [clearOtherFields]
-  );
-
-  const handleAuthorChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      setAuthor(e.target.value);
-      setCriterion("author");
-      clearOtherFields("author");
-    },
-    [clearOtherFields]
-  );
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        search();
-      }
-    },
-    [search]
-  );
-
-  const criterionLabel: Record<SearchCriterion, string> = {
-    isbn: t("bookForm.searchByIsbn"),
-    title: t("bookForm.searchByTitle"),
-    author: t("bookForm.searchByAuthor"),
-    none: "",
+  const handleSelect = (candidate: MetadataCandidate) => {
+    onSelect(candidate);
+    setShowResults(false);
   };
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Search className="size-4 text-primary" /> {t("bookForm.searchTitle")}
-        </CardTitle>
-        <CardDescription>{t("bookForm.searchDescription")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div
-          className={`grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end${loading ? " opacity-50" : ""}`}
-        >
-          <Field label={t("bookForm.searchIsbn")}>
-            <Input
-              value={isbn}
-              onChange={handleIsbnChange}
-              onKeyDown={handleKeyDown}
-              placeholder="9788172234980"
-              className="font-mono"
-              inputMode="numeric"
-              disabled={loading}
-              aria-label={criterionLabel.isbn}
-            />
-          </Field>
-          <Field label={t("bookForm.searchBookTitle")}>
-            <Input
-              value={title}
-              onChange={handleTitleChange}
-              onKeyDown={handleKeyDown}
-              disabled={loading}
-              aria-label={criterionLabel.title}
-            />
-          </Field>
-          <Field label={t("bookForm.searchAuthor")}>
-            <Input
-              value={author}
-              onChange={handleAuthorChange}
-              onKeyDown={handleKeyDown}
-              disabled={loading}
-              aria-label={criterionLabel.author}
-            />
-          </Field>
-          <Button onClick={search} disabled={loading} aria-busy={loading} className="min-w-[150px]">
-            {loading ? <Loader2 className="animate-spin" /> : <Search />} {loading ? t("bookForm.searching") : t("bookForm.search")}
-          </Button>
-        </div>
-        {criterion !== "none" && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-medium">{t("bookForm.searchingFor")}:</span>
-            <span className="font-medium text-foreground">
-              {criterion === "isbn" ? isbn : criterion === "title" ? title : author}
-            </span>
-          </div>
-        )}
-        {loading && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-3 animate-spin" /> {t("bookForm.searching")}
-          </div>
-        )}
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      void runSearch();
+    }
+  };
 
-        {error && (
-          <div className="flex items-center gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
-            <AlertCircle className="size-4 shrink-0" />
-            <div>{error}</div>
-            <Button type="button" size="sm" onClick={search} disabled={loading}>
-              {t("bookForm.retry")}
+  const clearSearch = () => {
+    setQuery("");
+    setError(null);
+  };
+
+  const candidates = result?.candidates ?? [];
+  const visibleCandidates = showAll ? candidates : candidates.slice(0, VISIBLE_RESULTS);
+  const topCandidate = visibleCandidates[0];
+  const restCandidates = visibleCandidates.slice(1);
+
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Search className="size-4 text-primary" /> {t("bookForm.searchTitle")}
+          </CardTitle>
+          <CardDescription>{t("bookForm.searchDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <Field label={t("bookForm.searchSmartLabel")}>
+              <div
+                className={`flex items-center gap-2 rounded-lg border bg-card pl-3 transition-shadow focus-within:ring-3 focus-within:ring-ring/30 ${
+                  loading ? "opacity-60" : ""
+                }`}
+              >
+                <Search className="size-4 shrink-0 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={t("bookForm.searchSmartPlaceholder")}
+                  className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+                  disabled={loading}
+                  aria-label={t("bookForm.searchSmartLabel")}
+                  autoComplete="off"
+                />
+                {query && !loading && (
+                  <button
+                    type="button"
+                    aria-label={t("catalogue.clear")}
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={clearSearch}
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="mr-1"
+                  aria-label={t("bookForm.scan")}
+                  title={t("bookForm.scan")}
+                  onClick={() => setScanOpen(true)}
+                  disabled={loading}
+                >
+                  <ScanBarcode />
+                </Button>
+              </div>
+            </Field>
+            <Button type="button" className="h-10 min-w-[150px]" onClick={() => void runSearch()} disabled={loading} aria-busy={loading}>
+              {loading ? <Loader2 className="animate-spin" /> : <Search />} {loading ? t("bookForm.searching") : t("bookForm.search")}
             </Button>
           </div>
-        )}
 
-        {result && (
-          <div className="space-y-4">
-            <ProviderStatus providers={result.providers} />
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-foreground">
-                {result.candidates.length === 0 ? t("bookForm.noResults") : t("bookForm.resultsFound", { count: result.candidates.length })}
-              </h2>
-            </div>
-            {result.candidates.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("bookForm.noResults")}</p>
-            ) : (
-              <ul className="max-h-[60vh] overflow-y-auto space-y-2">
-                {result.candidates.map((c) => {
-                  const id = candidateId(c);
-                  const selected = selectedId === id;
-                  const exactIsbn = c.confidence === "exact-isbn";
-                  const sources = c.sources.length > 1 ? t("bookForm.bothSources") : sourceLabel(c.sources[0] ?? c.source);
-                  return (
-                    <li key={id} className="group relative flex flex-col gap-2 rounded-lg border border-muted bg-card p-3 sm:flex-row sm:gap-3 shadow-sm transition-all hover:shadow-lg hover:-translate-y-1 ring-1 ring-inset ring-muted/20">
-                      <div className="relative aspect-[2/3] w-20 h-[120px] shrink-0 rounded-lg overflow-hidden bg-muted">
-                        {c.coverUrl && !selected ? (
-                          <BookCover
-                            title={c.title}
-                            author={c.authors.join(", ")}
-                            coverUrl={c.coverUrl}
-                            size="sm"
-                            className="size-full object-cover"
-                          />
-                        ) : (
-                          <BookCover title={c.title} author={c.authors.join(", ")} coverUrl={null} size="sm" className="size-full" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-medium line-clamp-1">{c.title}</h3>
-                          {exactIsbn && <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-200">{t("bookForm.exactIsbn")}</Badge>}
-                          <ConfidenceBadge confidence={c.confidence} />
-                        </div>
-                        {c.subtitle && <p className="text-sm text-muted-foreground">{c.subtitle}</p>}
-                        {c.authors.length > 0 && <p className="text-sm text-foreground">{c.authors.join(", ")}</p>}
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                          <Row label="ISBN-13" value={c.isbn13} />
-                          <Row label="ISBN-10" value={c.isbn10} />
-                          <Row label={t("bookFields.publisher")} value={c.publisher} />
-                          {c.publishedYear && <Row label="Year" value={t("bookForm.editionYear", { year: c.publishedYear })} />}
-                          {c.originalYear && <Row label="Original" value={t("bookForm.originalYear", { year: c.originalYear })} />}
-                          <Row label={t("bookFields.pages")} value={c.pages} />
-                          <Row label={t("bookFields.language")} value={languageName(c.language)} />
-                          <Row label={t("bookFields.languageCode")} value={c.language?.toUpperCase()} />
-                        </div>
-                        {c.subjects && c.subjects.length > 0 && <Row label="Subjects" value={c.subjects.slice(0, 6).join(", ")} />}
-                        <p className="text-xs text-muted-foreground">
-                          {sources} · {t("bookForm.score", { score: c.score })}
-                        </p>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={selected ? "secondary" : "outline"}
-                          className={selected ? "bg-accent text-accent-foreground border-accent" : ""}
-                          onClick={() => onSelect(c)}
-                        >
-                          {selected ? <Check className="size-4" /> : null} {selected ? t("bookForm.selectedEdition") : t("bookForm.selectEdition")}
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+              onClick={() => setShowAuthor((v) => !v)}
+              aria-expanded={showAuthor}
+              aria-controls="metadata-search-author"
+            >
+              <ChevronDown className={`size-3.5 transition-transform ${showAuthor ? "rotate-180" : ""}`} />
+              {showAuthor ? t("bookForm.hideAuthor") : t("bookForm.addAuthor")}
+            </button>
+            {mode?.kind === "isbn" && (
+              <Badge variant="secondary" className="font-mono text-[0.7rem] font-normal">
+                {t("bookForm.searchIsbnDetected")} · {mode.isbn}
+              </Badge>
             )}
           </div>
-        )}
-      </CardContent>
-    </Card>
+
+          {showAuthor && (
+            <Field label={t("bookForm.searchAuthor")}>
+              <Input
+                id="metadata-search-author"
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                onKeyDown={handleKeyDown}
+                disabled={loading}
+                className="sm:max-w-sm"
+                aria-label={t("bookForm.searchAuthor")}
+                autoComplete="off"
+              />
+            </Field>
+          )}
+
+          {error && (
+            <div className="flex items-center gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
+              <AlertCircle className="size-4 shrink-0" />
+              <div>{error}</div>
+              <Button type="button" size="sm" onClick={() => void runSearch()} disabled={loading}>
+                {t("bookForm.retry")}
+              </Button>
+            </div>
+          )}
+
+          {loading ? (
+            <SearchSkeleton />
+          ) : result ? (
+            selected && !showResults ? (
+              <SelectedSummary candidate={selected} canChange={candidates.length > 1} onChange={() => setShowResults(true)} />
+            ) : (
+              <div className="space-y-3" aria-live="polite">
+                <ProviderStatus providers={result.providers} />
+                {candidates.length === 0 ? (
+                  <p className="rounded-lg border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">{t("bookForm.noResults")}</p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-foreground">{t("bookForm.resultsFound", { count: candidates.length })}</h2>
+                      {candidates.length > VISIBLE_RESULTS && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowAll((v) => !v)}
+                          aria-expanded={showAll}
+                        >
+                          {showAll ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                          {showAll ? t("bookForm.showFewerResults") : t("bookForm.showAllResults", { count: candidates.length })}
+                        </Button>
+                      )}
+                    </div>
+                    <ul className="space-y-2.5">
+                      {topCandidate && (
+                        <CandidateCard
+                          candidate={topCandidate}
+                          featured
+                          selected={candidateId(topCandidate) === selectedId}
+                          onSelect={handleSelect}
+                        />
+                      )}
+                      {restCandidates.map((c) => (
+                        <CandidateCard
+                          key={candidateId(c)}
+                          candidate={c}
+                          selected={candidateId(c) === selectedId}
+                          onSelect={handleSelect}
+                        />
+                      ))}
+                    </ul>
+                    {candidates.length > VISIBLE_RESULTS && showAll && (
+                      <div className="flex justify-center">
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setShowAll(false)}>
+                          <ChevronUp className="size-3.5" /> {t("bookForm.showFewerResults")}
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <BarcodeScannerDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onDetected={(isbn) => {
+          setScanOpen(false);
+          setQuery(isbn);
+          setAuthor("");
+          void runSearch(isbn);
+        }}
+      />
+    </>
   );
 }
 

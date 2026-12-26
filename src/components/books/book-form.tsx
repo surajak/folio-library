@@ -2,15 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, ScanBarcode, Sparkles, Wand2 } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BookCover } from "@/components/book-cover";
-import { BarcodeScannerDialog } from "@/components/barcode-scanner";
 import { MetadataSearch } from "@/components/books/metadata-search";
 import type { MetadataCandidate } from "@/lib/book-metadata/types";
 import { languageName } from "@/lib/language-map";
@@ -68,14 +67,15 @@ export function BookForm({
   const { t } = i18n;
   const [v, setV] = useState(initial);
   const [saving, startSave] = useTransition();
-  const [filling, setFilling] = useState(false);
-  const [scanOpen, setScanOpen] = useState(false);
+  const [aiFilling, setAiFilling] = useState(false);
   const [filled, setFilled] = useState<Set<string>>(new Set());
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
+  const [selectedMeta, setSelectedMeta] = useState<MetadataCandidate | null>(null);
 
   const applyCandidate = (c: MetadataCandidate) => {
     const key = `${c.isbn13 ?? c.isbn10 ?? ""}:${c.source}:${c.externalId}:${c.title}`;
     setSelectedCandidate(key);
+    setSelectedMeta(c);
     setV((s) => ({
       ...s,
       title: c.title || s.title,
@@ -96,27 +96,24 @@ export function BookForm({
   const set = (k: keyof BookFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setV((s) => ({ ...s, [k]: e.target.value }));
 
-  const autofill = async (override?: Partial<BookFormValues>) => {
-    const src = { ...v, ...override };
-    if (!src.isbn && !src.title) {
-      toast.error(t("bookForm.needIsbn"));
-      return;
-    }
-    setFilling(true);
-    try {
-      const res = await fetch("/api/books/autofill", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isbn: src.isbn || undefined, title: src.title || undefined, author: src.author || undefined }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(t("bookForm.autofillFailed"));
-        return;
-      }
+  const needsAi = aiAvailable && Boolean(selectedMeta) && (!v.description.trim() || !v.genre.trim() || !v.tags.trim());
 
-      const merged = { ...src };
-      const changed = new Set<string>();
+  const completeWithAi = async () => {
+    if (!aiAvailable || !v.title.trim() || !v.author.trim()) return;
+    setAiFilling(true);
+    try {
+      const ai = await generateCatalogueEntry(
+        {
+          title: v.title,
+          author: v.author,
+          isbn: v.isbn || undefined,
+          notes: [v.publisher, v.publishedYear, selectedMeta?.subjects?.slice(0, 6).join(", ")].filter(Boolean).join(" · "),
+        },
+        genres,
+      );
+      const merged = { ...v };
+      const before = new Set(filled);
+      const changed = new Set(filled);
       const fill = (k: keyof BookFormValues, value: unknown) => {
         if (value === undefined || value === null || value === "") return;
         // Only fill blanks, so we never overwrite something the librarian typed.
@@ -124,46 +121,20 @@ export function BookForm({
         merged[k] = Array.isArray(value) ? value.join(", ") : String(value);
         changed.add(k);
       };
-
-      // Step 1: facts from Open Library.
-      fill("title", data.title);
-      fill("author", data.author);
-      fill("isbn", data.isbn);
-      fill("publisher", data.publisher);
-      fill("publishedYear", data.publishedYear);
-      fill("pages", data.pages);
-      fill("coverUrl", data.coverUrl);
-      setV({ ...merged });
-      setFilled(new Set(changed));
-      if (data.found) toast.success(t("bookForm.filled", { count: changed.size }));
-
-      // Step 2: blurb, genre and tags from the free AI (runs in this browser).
-      if (aiAvailable && merged.title && merged.author) {
-        const before = changed.size;
-        try {
-          const ai = await generateCatalogueEntry(
-            { title: merged.title, author: merged.author, isbn: merged.isbn, notes: [data.publisher, data.publishedYear, data.subjects?.join(", ")].filter(Boolean).join(" · ") },
-            genres,
-          );
-          fill("description", ai.description);
-          fill("genre", ai.genre);
-          fill("tags", ai.tags);
-          fill("publishedYear", ai.publishedYear);
-          fill("language", ai.language);
-          setV({ ...merged });
-          setFilled(new Set(changed));
-          toast.success(t("bookForm.aiFilled", { count: changed.size - before }), { description: t("bookForm.aiReview") });
-        } catch (err) {
-          if (!data.found) toast.error(t("bookForm.notFound"));
-          else toast.info(aiErrorMessage(i18n, err, "bookForm.aiFailed"));
-        }
-      } else if (!data.found) {
-        toast.error(t("bookForm.notFoundOl"));
-      }
-    } catch {
-      toast.error(t("bookForm.offline"));
+      fill("description", ai.description);
+      fill("genre", ai.genre);
+      fill("tags", ai.tags);
+      fill("publishedYear", ai.publishedYear);
+      fill("language", ai.language);
+      setV(merged);
+      setFilled(changed);
+      const added = [...changed].filter((k) => !before.has(k)).length;
+      if (added > 0) toast.success(t("bookForm.aiFilled", { count: added }), { description: t("bookForm.aiReview") });
+      else toast.info(t("bookForm.aiNothing"));
+    } catch (err) {
+      toast.error(aiErrorMessage(i18n, err, "bookForm.aiFailed"));
     } finally {
-      setFilling(false);
+      setAiFilling(false);
     }
   };
 
@@ -184,25 +155,18 @@ export function BookForm({
   return (
     <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_280px]">
       <div className="space-y-6">
-        <MetadataSearch onSelect={applyCandidate} selectedId={selectedCandidate} />
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Wand2 className="size-4 text-primary" /> {t("bookForm.quickAdd")}
-            </CardTitle>
-            <CardDescription>{aiAvailable ? t("bookForm.quickAddAi") : t("bookForm.quickAddHint")}</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 sm:flex-row">
-            <Input value={v.isbn} onChange={set("isbn")} placeholder={t("bookForm.isbnPlaceholder")} className={`font-mono ${hl("isbn")}`} inputMode="numeric" />
-            <Button type="button" variant="outline" onClick={() => setScanOpen(true)}>
-              <ScanBarcode /> {t("bookForm.scan")}
-            </Button>
-            <Button type="button" onClick={() => autofill()} disabled={filling}>
-              {filling ? <Loader2 className="animate-spin" /> : <Sparkles />} {t("bookForm.autofill")}
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="space-y-3">
+          <MetadataSearch onSelect={applyCandidate} selectedId={selectedCandidate} />
+          {needsAi && (
+            <div className="flex flex-col gap-2 rounded-lg border border-primary/20 bg-accent/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-muted-foreground">{t("bookForm.aiCompleteHint")}</p>
+              <Button type="button" size="sm" variant="outline" onClick={completeWithAi} disabled={aiFilling}>
+                {aiFilling ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                {aiFilling ? t("bookForm.aiWriting") : t("bookForm.aiComplete")}
+              </Button>
+            </div>
+          )}
+        </div>
 
         <Card>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -273,15 +237,6 @@ export function BookForm({
           </Button>
         </div>
       </div>
-
-      <BarcodeScannerDialog
-        open={scanOpen}
-        onOpenChange={setScanOpen}
-        onDetected={(isbn) => {
-          setScanOpen(false);
-          autofill({ isbn });
-        }}
-      />
     </form>
   );
 }
