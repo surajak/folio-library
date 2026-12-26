@@ -34,7 +34,10 @@ export function googleBooksQuery(query: MetadataQuery): string {
   const parts: string[] = [];
   if (normalizeText(query.title)) parts.push(`intitle:${query.title!.trim()}`);
   if (normalizeText(query.author)) parts.push(`inauthor:${query.author!.trim()}`);
-  return parts.join("+");
+  if (parts.length) return parts.join("+");
+  // Free text searches every field, so "dune frank herbert" finds the right edition.
+  // normalizeText also strips search operators such as "-" so typed punctuation stays literal.
+  return normalizeText(query.text);
 }
 
 /** Prefers the largest Google Books cover and always upgrades http to https with zoom=0. */

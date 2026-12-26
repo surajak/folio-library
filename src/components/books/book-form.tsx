@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { BookCover } from "@/components/book-cover";
 import { MetadataSearch } from "@/components/books/metadata-search";
 import type { MetadataCandidate } from "@/lib/book-metadata/types";
-import { languageName } from "@/lib/language-map";
+import { languageName, normalizeLanguage } from "@/lib/language-map";
 import { createBook, updateBook } from "@/lib/actions/books";
 import { generateCatalogueEntry } from "@/lib/ai-client";
 import { aiErrorMessage } from "@/lib/ai-messages";
@@ -84,7 +84,7 @@ export function BookForm({
       publishedYear: c.publishedYear ? String(c.publishedYear) : s.publishedYear,
       publisher: c.publisher || s.publisher,
       pages: c.pages ? String(c.pages) : s.pages,
-      language: c.language || s.language,
+      language: languageName(c.language) ?? s.language,
       description: c.description || s.description,
       coverUrl: c.coverUrl || s.coverUrl,
       genre: c.subjects?.[0] || s.genre,
@@ -198,9 +198,11 @@ export function BookForm({
             </Field>
             <Field label={t("bookFields.language")}>
               <Input value={v.language} onChange={set("language")} className={hl("language")} />
-              {v.language && languageName(v.language) && languageName(v.language) !== v.language.toUpperCase() && (
-                <p className="text-xs text-muted-foreground">{languageName(v.language)}</p>
-              )}
+              {v.language &&
+                normalizeLanguage(v.language) &&
+                languageName(v.language)?.toLowerCase() !== v.language.trim().toLowerCase() && (
+                  <p className="text-xs text-muted-foreground">{languageName(v.language)}</p>
+                )}
             </Field>
             <Field label={t("bookFields.description")} className="sm:col-span-2">
               <Textarea value={v.description} onChange={set("description")} rows={5} className={hl("description")} />

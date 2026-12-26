@@ -1,3 +1,4 @@
+import { normalizeLanguage } from "../../language-map";
 import { normalizeEditionIsbn } from "../isbn";
 import { extractYear, normalizeSubjects, normalizeText } from "../normalize";
 import { PROVIDER_TIMEOUT_MS, type FetchLike, type MetadataProviderResult, type MetadataQuery } from "../types";
@@ -14,6 +15,20 @@ export type OpenLibrarySearchOutcome = {
   results: MetadataProviderResult[];
   status: "ok" | "timeout" | "error" | "empty";
 };
+
+/** Open Library returns MARC-style codes like ["eng", "mar"]; normalise the first known one. */
+function primaryLanguage(raw: unknown): string | null {
+  const values = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : typeof raw === "string" ? [raw] : [];
+  let fallback: string | null = null;
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    const normalized = normalizeLanguage(trimmed);
+    if (normalized) return normalized;
+    fallback ??= trimmed;
+  }
+  return fallback;
+}
 
 export function mapOpenLibraryDoc(doc: Record<string, unknown>, requestedIsbn?: string | null): MetadataProviderResult | null {
   const title = typeof doc.title === "string" ? doc.title.trim() : "";
@@ -41,7 +56,7 @@ export function mapOpenLibraryDoc(doc: Record<string, unknown>, requestedIsbn?: 
     originalYear: extractYear(doc.first_publish_year as number | undefined),
     publisher: typeof doc.publisher === "string" ? doc.publisher : Array.isArray(doc.publisher) && typeof doc.publisher[0] === "string" ? doc.publisher[0] : null,
     pages: typeof doc.number_of_pages_median === "number" ? doc.number_of_pages_median : null,
-    language: null,
+    language: primaryLanguage(doc.language),
     description: null,
     subjects: normalizeSubjects(doc.subject as string[] | undefined),
     coverUrl: typeof coverId === "number" ? `https://covers.openlibrary.org/b/id/${coverId}-L.jpg` : null,
@@ -54,16 +69,18 @@ export async function searchOpenLibrary(query: MetadataQuery, options: OpenLibra
   const timeoutMs = options.timeoutMs ?? PROVIDER_TIMEOUT_MS;
   const url = new URL(SEARCH_URL);
   url.searchParams.set("limit", "10");
-  url.searchParams.set("fields", "key,title,author_name,first_publish_year,cover_i,isbn,publisher,number_of_pages_median,subject");
+  url.searchParams.set("fields", "key,title,author_name,first_publish_year,cover_i,isbn,publisher,number_of_pages_median,subject,language");
 
   const isbn = normalizeEditionIsbn(query.isbn).key;
+  const text = normalizeText(query.text);
   if (isbn) url.searchParams.set("isbn", isbn);
   else if (normalizeText(query.title) && normalizeText(query.author)) {
     url.searchParams.set("title", query.title!.trim());
     url.searchParams.set("author", query.author!.trim());
   } else if (normalizeText(query.title)) {
     url.searchParams.set("title", query.title!.trim());
-  } else return { results: [], status: "empty" };
+  } else if (text) url.searchParams.set("q", text);
+  else return { results: [], status: "empty" };
 
   try {
     const res = await fetchImpl(url.toString(), { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) });

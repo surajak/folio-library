@@ -31,6 +31,7 @@ export function queryCacheKey(query: MetadataQuery): string {
     isbn: normalizeEditionIsbn(query.isbn).key ?? compactText(query.isbn),
     title: compactText(query.title),
     author: compactText(query.author),
+    text: compactText(query.text),
   });
 }
 
@@ -75,6 +76,19 @@ export function mergeSameEdition(google: MetadataProviderResult, openLibrary: Me
   };
 }
 
+function confidenceForQuery(score: number, query: MetadataQuery, exactIsbnMatch: boolean): MetadataCandidate["confidence"] {
+  const confidence = confidenceFor(score, exactIsbnMatch);
+  // A title (or free text) without an author is a guess, so it never claims high confidence.
+  const titleOnly = Boolean(normalizeText(query.title) || normalizeText(query.text)) && !normalizeText(query.author);
+  return titleOnly && confidence === "high" ? "medium" : confidence;
+}
+
+function matchedOnFor(query: MetadataQuery, exactIsbnMatch: boolean): MetadataCandidate["matchedOn"] {
+  if (exactIsbnMatch) return "isbn";
+  if (normalizeText(query.title) || normalizeText(query.text)) return normalizeText(query.author) ? "title-author" : "title";
+  return "isbn";
+}
+
 function makeCandidate(result: MetadataProviderResult, query: MetadataQuery, wantedIsbn: string | null): MetadataCandidate {
   const exactIsbnMatch = matchesQueryIsbn(result, wantedIsbn);
   const score = scoreCandidate(result, query, exactIsbnMatch);
@@ -82,14 +96,14 @@ function makeCandidate(result: MetadataProviderResult, query: MetadataQuery, wan
     ...result,
     sources: [result.source],
     score,
-    confidence: confidenceFor(score, exactIsbnMatch),
-    matchedOn: exactIsbnMatch ? "isbn" : normalizeText(query.title) ? (normalizeText(query.author) ? "title-author" : "title") : "isbn",
+    confidence: confidenceForQuery(score, query, exactIsbnMatch),
+    matchedOn: matchedOnFor(query, exactIsbnMatch),
   };
 }
 
 /** Queries both providers concurrently, then merges only same-ISBN editions. */
 export async function searchBookMetadata(query: MetadataQuery, options: SearchServiceOptions = {}): Promise<MetadataSearchResult> {
-  if (!normalizeEditionIsbn(query.isbn).key && !normalizeText(query.title)) {
+  if (!normalizeEditionIsbn(query.isbn).key && !normalizeText(query.title) && !normalizeText(query.text)) {
     return { query, candidates: [], providers: [] };
   }
   const cache = options.cache ?? defaultCache;
@@ -133,7 +147,8 @@ export async function searchBookMetadata(query: MetadataQuery, options: SearchSe
       const merged = mergeSameEdition(googleMatch, result);
       const exactIsbnMatch = matchesQueryIsbn(merged, wantedIsbn);
       merged.score = scoreCandidate(merged, query, exactIsbnMatch);
-      merged.confidence = confidenceFor(merged.score, exactIsbnMatch);
+      merged.confidence = confidenceForQuery(merged.score, query, exactIsbnMatch);
+      merged.matchedOn = matchedOnFor(query, exactIsbnMatch);
       byIdentity.set(`isbn:${isbn13}`, merged);
       continue;
     }

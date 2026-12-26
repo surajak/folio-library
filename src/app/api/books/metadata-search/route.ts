@@ -8,6 +8,7 @@ const Body = z.object({
   isbn: z.string().max(40).optional(),
   title: z.string().max(300).optional(),
   author: z.string().max(300).optional(),
+  text: z.string().max(300).optional(),
 });
 
 /**
@@ -22,11 +23,12 @@ export async function POST(req: Request) {
   const body = Body.safeParse(await req.json().catch(() => ({})));
   if (!body.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
-  const { isbn, title, author } = body.data;
-  if (!isbn?.trim() && !title?.trim()) {
+  const { isbn, title, author, text } = body.data;
+  if (!isbn?.trim() && !title?.trim() && !text?.trim()) {
     return NextResponse.json({ error: "Enter an ISBN or a title first." }, { status: 400 });
   }
 
-  const result = await searchBookMetadata({ isbn, title, author });
+  // Free-text queries search title and author together (e.g. "dune frank herbert").
+  const result = await searchBookMetadata(text?.trim() ? { isbn, title, author, text: text.trim() } : { isbn, title, author });
   return NextResponse.json(result);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { LayoutGrid, List, Loader2, ScanBarcode, Search, Sparkles, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -38,57 +38,79 @@ const SORT_LABELS: [string, MessageKey][] = [
   ["newest", "catalogue.sorts.newest"],
 ];
 
-export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAvailable: boolean }) {
+const LANGUAGES: [string, MessageKey][] = [
+  ["en", "catalogue.languages.en"],
+  ["mr", "catalogue.languages.mr"],
+  ["hi", "catalogue.languages.hi"],
+  ["other", "catalogue.languages.others"],
+];
+
+const AI_PARAMS = { why: null, kw: null, from: null, to: null } as const;
+
+/** URL filter updates plus smart search, shared by the toolbar and the empty-state button. */
+function useCatalogueSmart(genres: string[]) {
   const router = useRouter();
-  const i18n = useI18n();
-  const { t } = i18n;
   const pathname = usePathname();
   const params = useSearchParams();
+  const i18n = useI18n();
+  const { t } = i18n;
   const [navPending, startTransition] = useTransition();
   const [aiPending, startAi] = useTransition();
   const pending = navPending || aiPending;
+
+  const update = useCallback(
+    (changes: Record<string, string | null>) => {
+      const next = new URLSearchParams(params.toString());
+      for (const [k, v] of Object.entries(changes)) {
+        if (v === null || v === "" || v === "all") next.delete(k);
+        else next.set(k, v);
+      }
+      startTransition(() => router.replace(`${pathname}?${next.toString()}`, { scroll: false }));
+    },
+    [params, pathname, router],
+  );
+
+  /** Smart search: the visitor's browser asks the free AI to turn the request into filters. */
+  const runSmart = useCallback(
+    (text: string) => {
+      const query = text.trim();
+      if (!query) return;
+      startAi(async () => {
+        try {
+          const plan = await interpretSearch(query, genres, i18n.locale);
+          update({
+            ai: "1",
+            q: query,
+            field: null,
+            why: plan.explanation || t("catalogue.smartFound"),
+            kw: plan.keywords,
+            genre: plan.genre,
+            from: plan.yearFrom ? String(plan.yearFrom) : null,
+            to: plan.yearTo ? String(plan.yearTo) : null,
+            available: plan.availableOnly ? "1" : null,
+            sort: plan.sort === "relevance" ? null : plan.sort,
+          });
+        } catch (err) {
+          toast.error(aiErrorMessage(i18n, err, "catalogue.smartFailed"), { description: t("catalogue.smartFallback") });
+          update({ ai: "1", q: query, ...AI_PARAMS, why: t("catalogue.keywordResults") });
+        }
+      });
+    },
+    [genres, i18n, t, update],
+  );
+
+  return { update, runSmart, aiPending, pending };
+}
+
+export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAvailable: boolean }) {
+  const { t } = useI18n();
+  const params = useSearchParams();
+  const { update, runSmart, aiPending, pending } = useCatalogueSmart(genres);
   const [q, setQ] = useState(params.get("q") ?? "");
   const [scanOpen, setScanOpen] = useState(false);
   const ai = params.get("ai") === "1";
   const first = useRef(true);
   const autoRan = useRef(false);
-
-  const update = (changes: Record<string, string | null>) => {
-    const next = new URLSearchParams(params.toString());
-    for (const [k, v] of Object.entries(changes)) {
-      if (v === null || v === "" || v === "all") next.delete(k);
-      else next.set(k, v);
-    }
-    startTransition(() => router.replace(`${pathname}?${next.toString()}`, { scroll: false }));
-  };
-
-  const AI_PARAMS = { why: null, kw: null, from: null, to: null } as const;
-
-  /** Smart search: the visitor's browser asks the free AI to turn the request into filters. */
-  const runSmart = (text: string) => {
-    const query = text.trim();
-    if (!query) return;
-    startAi(async () => {
-      try {
-        const plan = await interpretSearch(query, genres, i18n.locale);
-        update({
-          ai: "1",
-          q: query,
-          field: null,
-          why: plan.explanation || t("catalogue.smartFound"),
-          kw: plan.keywords,
-          genre: plan.genre,
-          from: plan.yearFrom ? String(plan.yearFrom) : null,
-          to: plan.yearTo ? String(plan.yearTo) : null,
-          available: plan.availableOnly ? "1" : null,
-          sort: plan.sort === "relevance" ? null : plan.sort,
-        });
-      } catch (err) {
-        toast.error(aiErrorMessage(i18n, err, "catalogue.smartFailed"), { description: t("catalogue.smartFallback") });
-        update({ ai: "1", q: query, ...AI_PARAMS, why: t("catalogue.keywordResults") });
-      }
-    });
-  };
 
   // Links like /books?ai=1&q=… (from the Ctrl+K menu) arrive without an interpretation yet.
   useEffect(() => {
@@ -214,6 +236,19 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
             ))}
           </SelectContent>
         </Select>
+        <Select value={params.get("language") ?? "all"} onValueChange={(v) => update({ language: v })}>
+          <SelectTrigger className="h-8 w-36 sm:w-40" aria-label={t("bookFields.language")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("catalogue.allLanguages")}</SelectItem>
+            {LANGUAGES.map(([v, l]) => (
+              <SelectItem key={v} value={v}>
+                {t(l)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Select value={params.get("sort") ?? "relevance"} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
           <SelectTrigger className="h-8 w-40 sm:w-44" aria-label={t("catalogue.sortBy")}>
             <SelectValue />
@@ -259,5 +294,16 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
         }}
       />
     </div>
+  );
+}
+
+/** Empty-state shortcut: retry a keyword query as a smart search from the browser. */
+export function TrySmartSearch({ query, genres }: { query: string; genres: string[] }) {
+  const { t } = useI18n();
+  const { runSmart, aiPending } = useCatalogueSmart(genres);
+  return (
+    <Button type="button" size="sm" className="mt-3" disabled={aiPending} onClick={() => runSmart(query)}>
+      {aiPending ? <Loader2 className="animate-spin" /> : <Sparkles />} {t("catalogue.smartSearch")}
+    </Button>
   );
 }

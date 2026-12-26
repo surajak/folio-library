@@ -50,6 +50,7 @@ beforeEach(() => {
 describe("Google Books provider", () => {
   it("builds an ISBN-first query and upgrades cover URLs", () => {
     expect(googleBooksQuery({ isbn: "9780441013593", title: "Dune", author: "Frank Herbert" })).toBe("isbn:9780441013593");
+    expect(googleBooksQuery({ text: "Dune - Frank Herbert" })).toBe("dune frank herbert");
     const mapped = mapGoogleItem(googleItem());
     expect(mapped?.coverUrl).toBe("https://example.com/cover?zoom=0");
     expect(mapped?.isbn13).toBe("9780441013593");
@@ -110,9 +111,54 @@ describe("Open Library provider", () => {
     const fail = vi.fn(async () => jsonResponse({}, 503));
     expect((await searchOpenLibrary({ title: "Dune" }, { fetchImpl: fail })).status).toBe("error");
   });
+
+  it("requests language and maps MARC codes to canonical ones", async () => {
+    const urls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string) => {
+      urls.push(url);
+      return jsonResponse({
+        docs: [
+          olDoc({ language: ["mar", "eng"] }),
+          olDoc({ key: "/works/OL2W", title: "हिंदी पुस्तक", isbn: [], language: ["hin"] }),
+        ],
+      });
+    });
+    const outcome = await searchOpenLibrary({ title: "Dune" }, { fetchImpl });
+    expect(urls[0]).toContain("language");
+    expect(outcome.results[0].language).toBe("mr");
+    expect(outcome.results[1].language).toBe("hi");
+  });
 });
 
 describe("metadata orchestration", () => {
+  it("searches free text across all fields", async () => {
+    const urls: string[] = [];
+    const googleFetch = vi.fn(async (url: string) => {
+      urls.push(url);
+      return jsonResponse({ items: [googleItem()] });
+    });
+    const openLibraryFetch = vi.fn(async (url: string) => {
+      urls.push(url);
+      return jsonResponse({ docs: [olDoc()] });
+    });
+    const result = await searchBookMetadata({ text: "dune frank herbert" }, { googleFetch, openLibraryFetch });
+    expect(urls.find((u) => u.includes("googleapis"))).toContain("q=dune+frank+herbert");
+    expect(urls.find((u) => u.includes("openlibrary"))).toContain("q=dune+frank+herbert");
+    expect(result.candidates[0].sources).toEqual(["google_books", "open_library"]);
+    expect(result.candidates[0].matchedOn).toBe("title");
+    // No author field was given, so the match is never presented as high confidence.
+    expect(result.candidates[0].confidence).toBe("medium");
+  });
+
+  it("keeps high confidence when the author is given explicitly", async () => {
+    const googleFetch = vi.fn(async () => jsonResponse({ items: [googleItem()] }));
+    const openLibraryFetch = vi.fn(async () => jsonResponse({ docs: [] }));
+    const titleOnly = await searchBookMetadata({ title: "Dune" }, { googleFetch, openLibraryFetch });
+    expect(titleOnly.candidates[0].confidence).toBe("medium");
+    const withAuthor = await searchBookMetadata({ title: "Dune", author: "Frank Herbert" }, { googleFetch, openLibraryFetch });
+    expect(withAuthor.candidates[0].confidence).toBe("high");
+  });
+
   it("runs both providers concurrently and merges same ISBN-13 with Google's edition year", async () => {
     const googleFetch = vi.fn(async () => jsonResponse({ items: [googleItem({ publishedDate: "2011" })] }));
     const openLibraryFetch = vi.fn(async () => jsonResponse({ docs: [olDoc()] }));
@@ -132,11 +178,24 @@ describe("metadata orchestration", () => {
     };
     const ol: MetadataProviderResult = {
       source: "open_library", externalId: "/works/OL1W", title: "Dune", authors: ["Frank Herbert"],
-      isbn13: "9780441013593", publishedYear: null, originalYear: 1965,
+      isbn13: "9780441013593", publishedYear: null, originalYear: 1965, language: "mr",
     };
     const merged = mergeSameEdition(google, ol);
     expect(merged.publishedYear).toBeNull();
     expect(merged.originalYear).toBe(1965);
+    expect(merged.language).toBe("mr");
+  });
+
+  it("ranks preferred-language editions above otherwise equivalent ones", async () => {
+    const googleFetch = vi.fn(async () => jsonResponse({ items: [] }));
+    const openLibraryFetch = vi.fn(async () => jsonResponse({
+      docs: [
+        olDoc({ language: ["fre"], isbn: ["9780441013593"] }),
+        olDoc({ key: "/works/OL2W", language: ["mar"], isbn: ["9780441013609"] }),
+      ],
+    }));
+    const result = await searchBookMetadata({ title: "Dune", author: "Frank Herbert" }, { googleFetch, openLibraryFetch });
+    expect(result.candidates.map((c) => c.language)).toEqual(["mr", "fr"]);
   });
 
   it("keeps different ISBNs as separate edition candidates even with identical titles", async () => {

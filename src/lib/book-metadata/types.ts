@@ -4,6 +4,8 @@ export type MetadataQuery = {
   isbn?: string | null;
   title?: string | null;
   author?: string | null;
+  /** Free-form "title author" text when the author wasn't entered in its own field. */
+  text?: string | null;
 };
 
 export type MetadataProviderResult = {

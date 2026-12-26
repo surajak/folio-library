@@ -24,11 +24,20 @@ const VISIBLE_RESULTS = 5;
 
 export type MetadataSearchMode = { kind: "isbn"; isbn: string } | { kind: "title"; title: string };
 
+const ISBN_PREFIX = /^isbn(?:-?1[03])?\s*[:#-]?\s*/i;
+const ISBN_LIKE = /^(?:97[89]\d{10}|\d{9}[\dXx])$/;
+const compactIsbnInput = (raw: string) => raw.trim().replace(ISBN_PREFIX, "").replace(/[\s-]/g, "");
+
+/** True when the input is a complete ISBN (10 or 13 digits) even if its check digit is wrong. */
+export function looksLikeIsbn(raw: string): boolean {
+  return ISBN_LIKE.test(compactIsbnInput(raw));
+}
+
 export function detectMetadataSearchMode(raw: string): MetadataSearchMode | null {
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(ISBN_PREFIX, "").trim();
   if (!trimmed) return null;
   const compact = trimmed.replace(/[\s-]/g, "");
-  if (/^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(compact)) {
+  if (ISBN_LIKE.test(compact)) {
     const key = normalizeEditionIsbn(compact).key;
     if (key) return { kind: "isbn", isbn: key };
   }
@@ -40,7 +49,9 @@ export function buildMetadataSearchQuery(raw: string, author?: string): Metadata
   if (!mode) return null;
   if (mode.kind === "isbn") return { isbn: mode.isbn };
   const trimmedAuthor = author?.trim();
-  return trimmedAuthor ? { title: mode.title, author: trimmedAuthor } : { title: mode.title };
+  if (trimmedAuthor) return { title: mode.title, author: trimmedAuthor };
+  // Without a separate author field, several words ("dune frank herbert") search title and author together.
+  return /\s/.test(mode.title) ? { text: mode.title } : { title: mode.title };
 }
 
 /** Only auto-apply an ISBN search when there is exactly one unambiguous exact match. */
@@ -158,6 +169,7 @@ function CandidateCard({
     .filter(Boolean)
     .join(" · ");
   const isbn = candidate.isbn13 ?? candidate.isbn10;
+  const language = candidate.language ? languageName(candidate.language) : null;
 
   return (
     <li
@@ -175,6 +187,11 @@ function CandidateCard({
               <h3 className={`font-medium leading-snug ${featured ? "text-base" : "text-sm sm:text-base"}`}>{candidate.title}</h3>
               {featured && <Badge className="border-primary/20 bg-primary/10 text-primary">{t("bookForm.bestMatch")}</Badge>}
               <ConfidenceBadge confidence={candidate.confidence} />
+              {language && (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  {language}
+                </Badge>
+              )}
             </div>
             {candidate.subtitle && <p className="text-xs text-muted-foreground sm:text-sm">{candidate.subtitle}</p>}
             {candidate.authors.length > 0 && <p className="text-sm text-foreground">{candidate.authors.join(", ")}</p>}
@@ -296,6 +313,10 @@ export function MetadataSearch({ onSelect, selectedId }: Props) {
   const runSearch = useCallback(
     async (overrideQuery?: string) => {
       const rawQuery = (overrideQuery ?? query).trim();
+      if (detectMetadataSearchMode(rawQuery)?.kind === "title" && looksLikeIsbn(rawQuery)) {
+        setError(t("bookForm.searchInvalidIsbn"));
+        return;
+      }
       const body = buildMetadataSearchQuery(rawQuery, author);
       if (!body) {
         setError(t("bookForm.searchNeedInput"));

@@ -87,6 +87,14 @@ describe("POST /api/books/metadata-search", () => {
     expect(mocks.searchBookMetadata).not.toHaveBeenCalled();
   });
 
+  it("forwards free-text title+author queries", async () => {
+    asRole("librarian");
+    const res = await post({ text: "  dune frank herbert  " });
+    expect(res.status).toBe(200);
+    expect(mocks.searchBookMetadata).toHaveBeenCalledWith(expect.objectContaining({ text: "dune frank herbert" }));
+    expect((await post({ text: "   " })).status).toBe(400);
+  });
+
   it("returns ranked candidates, confidence, edition info and provider health", async () => {
     asRole("admin");
     const res = await post({ isbn: "9780441013593", title: "Dune" });

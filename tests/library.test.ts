@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { borrowRequests, copies, fines, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
+import { books as booksTable, borrowRequests, copies, fines, holds, libraries, loans, notifications, returnRequests, reviews } from "@/lib/db/schema";
 import {
   addCopies,
   addFine,
@@ -1065,5 +1065,68 @@ describe("borrowing requests close on borrow", () => {
 
     expect(await db.query.borrowRequests.findMany()).toHaveLength(0);
     expect(res.loan.copyId).toBeTruthy();
+  });
+});
+
+describe("catalogue search", () => {
+  const addBook = (fields: Partial<typeof booksTable.$inferInsert>) =>
+    db
+      .insert(booksTable)
+      .values({ title: "Untitled", author: "Unknown", ...fields })
+      .returning()
+      .then((rows) => rows[0]);
+
+  it("finds an ISBN in any field, in any form, with or without hyphens", async () => {
+    const dune = await addBook({ title: "Dune", author: "Frank Herbert", isbn: "9780441013593" });
+    const odyssey = await addBook({ title: "The Odyssey", author: "Homer", isbn: "0140449132" });
+    // Digits inside a description must not hijack an ISBN lookup.
+    await addBook({ title: "Library Handbook", author: "Staff", description: "Cataloguing tips for ISBN 9780441013593." });
+
+    for (const q of ["9780441013593", "978-0-441-01359-3", "0441013597", "ISBN 978-0-441-01359-3"]) {
+      expect((await searchBooks({ q })).map((b) => b.id)).toEqual([dune.id]);
+    }
+    for (const q of ["9780140449136", "0-140-44913-2", "0140449132"]) {
+      expect((await searchBooks({ q })).map((b) => b.id)).toEqual([odyssey.id]);
+    }
+    expect((await searchBooks({ q: "044101", field: "isbn" })).map((b) => b.id)).toEqual([dune.id]);
+  });
+
+  it("ranks exact title matches before prefix and contains matches", async () => {
+    const dune = await addBook({ title: "Dune", author: "Frank Herbert" });
+    const messiah = await addBook({ title: "Dune Messiah", author: "Frank Herbert" });
+    const guide = await addBook({ title: "A Guide to Dune", author: "Someone Else" });
+
+    expect((await searchBooks({ q: "Dune" })).map((b) => b.id)).toEqual([dune.id, messiah.id, guide.id]);
+  });
+
+  it("prefers English, Marathi and Hindi editions inside the same relevance bucket", async () => {
+    const exactFrench = await addBook({ title: "Dune", author: "Frank Herbert", language: "French" });
+    const marathi = await addBook({ title: "Zebra Dune", author: "Writer C", language: "Marathi" });
+    const english = await addBook({ title: "Alpha Dune", author: "Writer A", language: "en" });
+    const french = await addBook({ title: "Beta Dune", author: "Writer B", language: "French" });
+
+    // Exact title still wins despite its language; then preferred languages, then alphabetical.
+    expect((await searchBooks({ q: "Dune" })).map((b) => b.id)).toEqual([
+      exactFrench.id,
+      english.id,
+      marathi.id,
+      french.id,
+    ]);
+  });
+
+  it("filters by language across stored spellings and searches language in all fields", async () => {
+    const englishName = await addBook({ title: "A Book", author: "x", language: "English" });
+    const englishCode = await addBook({ title: "B Book", author: "x", language: "en" });
+    const marathi = await addBook({ title: "C Book", author: "x", language: "Marathi" });
+    const hindi = await addBook({ title: "D Book", author: "x", language: "hin" });
+    const french = await addBook({ title: "E Book", author: "x", language: "French" });
+
+    const ids = (rows: Awaited<ReturnType<typeof searchBooks>>) => rows.map((b) => b.id).sort();
+    expect(ids(await searchBooks({ language: "en" }))).toEqual([englishName.id, englishCode.id].sort());
+    expect(ids(await searchBooks({ language: "mr" }))).toEqual([marathi.id]);
+    expect(ids(await searchBooks({ language: "hi" }))).toEqual([hindi.id]);
+    expect(ids(await searchBooks({ language: "other" }))).toEqual([french.id]);
+    expect(ids(await searchBooks({ q: "english" }))).toEqual([englishName.id]);
+    expect(ids(await searchBooks({ q: "marathi" }))).toEqual([marathi.id]);
   });
 });

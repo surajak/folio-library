@@ -2,6 +2,8 @@ import "server-only";
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/lib/db/client";
 import { activity, books, borrowRequests, copies, fines, holds, loans, reviews, users, type Copy, type CopyCondition, type Library, type Loan, type User } from "@/lib/db/schema";
+import { normalizeEditionIsbn } from "@/lib/book-metadata/isbn";
+import { PREFERRED_LANGUAGES, languageSpellings } from "@/lib/language-map";
 import { overdueFineCents } from "@/lib/money";
 import { notify } from "@/lib/reminders";
 import { AppError } from "@/lib/errors";
@@ -100,6 +102,8 @@ async function requireLibrarySettings(db: Executor): Promise<Library> {
 
 export const SEARCH_FIELDS = ["all", "title", "author", "isbn", "genre", "tags", "publisher"] as const;
 export type SearchField = (typeof SEARCH_FIELDS)[number];
+export const SEARCH_LANGUAGES = ["en", "mr", "hi", "other"] as const;
+export type SearchLanguage = (typeof SEARCH_LANGUAGES)[number];
 export const SORTS = ["relevance", "title", "author", "newest", "year", "popular", "rating"] as const;
 export type Sort = (typeof SORTS)[number];
 
@@ -107,6 +111,7 @@ export type BookSearch = {
   q?: string;
   field?: SearchField;
   genre?: string;
+  language?: SearchLanguage;
   availableOnly?: boolean;
   yearFrom?: number;
   yearTo?: number;
@@ -116,16 +121,48 @@ export type BookSearch = {
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
+const ISBN_LIKE = /^(?:97[89]\d{10}|\d{9}[\dXx])$/;
+
+/** Every valid stored form of a typed or scanned ISBN (ISBN-10 and ISBN-13). */
+function isbnForms(raw: string): string[] {
+  const { isbn10, isbn13 } = normalizeEditionIsbn(raw);
+  return [isbn13, isbn10].filter((v): v is string => Boolean(v));
+}
+
+const PREFERRED_LANGUAGE_SPELLINGS = PREFERRED_LANGUAGES.flatMap((code) => languageSpellings(code));
+
+/** Stored book languages are free text ("English", "en", "eng"), so match every spelling. */
+function languageInSql(spellings: string[]): SQL {
+  return sql`lower(trim(${books.language})) in (${sql.join(spellings.map((s) => sql`${s}`), sql`, `)})`;
+}
+
 export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
   const db = await getDb();
   const where: SQL[] = [];
-  const q = params.q?.trim();
+  const rawQuery = params.q?.trim();
+  const q = rawQuery ? rawQuery.replace(/^isbn(?:-?1[03])?\s*[:#-]?\s*/i, "").trim() || rawQuery : undefined;
   const field = params.field ?? "all";
 
   if (q) {
     // Every word must match somewhere, so "le guin earthsea" finds the right book.
-    const terms = field === "isbn" ? [q.replace(/[-\s]/g, "")] : q.split(/\s+/).filter(Boolean).slice(0, 8);
+    const terms = field === "isbn" ? [q] : q.split(/\s+/).filter(Boolean).slice(0, 8);
     for (const term of terms) {
+      const compact = term.replace(/[-\s]/g, "");
+      const forms = isbnForms(compact);
+      if (field === "isbn" || (field === "all" && forms.length > 0 && ISBN_LIKE.test(compact))) {
+        // A full ISBN finds its book in either ISBN-10 or ISBN-13 form, hyphenated or not.
+        const p = `%${escapeLike(compact)}%`;
+        const isbnMatch = or(
+          ilike(books.isbn, p),
+          ...forms.map((f) => sql`lower(${books.isbn}) = ${f.toLowerCase()}`),
+        );
+        where.push(
+          field === "all"
+            ? or(isbnMatch, sql`exists (select 1 from copies c where c.book_id = "books"."id" and c.barcode ilike ${p})`)!
+            : isbnMatch!,
+        );
+        continue;
+      }
       const p = `%${escapeLike(term)}%`;
       const tagMatch = sql`array_to_string(${books.tags}, ' ') ilike ${p}`;
       const byField: Record<SearchField, SQL | undefined> = {
@@ -141,6 +178,7 @@ export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
           ilike(books.isbn, p),
           ilike(books.genre, p),
           ilike(books.publisher, p),
+          ilike(books.language, p),
           ilike(books.description, p),
           tagMatch,
           // A copy's barcode finds its book too.
@@ -151,6 +189,13 @@ export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
     }
   }
   if (params.genre) where.push(eq(books.genre, params.genre));
+  if (params.language) {
+    where.push(
+      params.language === "other"
+        ? sql`not (${languageInSql(PREFERRED_LANGUAGE_SPELLINGS)})`
+        : languageInSql(languageSpellings(params.language)),
+    );
+  }
   if (params.yearFrom) where.push(sql`${books.publishedYear} >= ${params.yearFrom}`);
   if (params.yearTo) where.push(sql`${books.publishedYear} <= ${params.yearTo}`);
   if (params.availableOnly) where.push(sql`${totalCopiesSql} - ${activeLoansSql} - ${pendingClaimsSql} > 0`);
@@ -162,10 +207,24 @@ export async function searchBooks(params: BookSearch): Promise<BookListItem[]> {
       if (q) {
         const starts = `${escapeLike(q)}%`;
         const contains = `%${escapeLike(q)}%`;
+        const exact = [
+          sql`lower(${books.title}) = lower(${q})`,
+          ...isbnForms(q.replace(/[-\s]/g, "")).map((f) => sql`lower(${books.isbn}) = ${f.toLowerCase()}`),
+        ];
+        // Exact title or ISBN beats prefix, then contains, then author matches.
+        const ranks: SQL[] = [
+          sql`(${sql.join(exact, sql` or `)})`,
+          sql`${books.title} ilike ${starts}`,
+          sql`${books.title} ilike ${contains}`,
+          sql`${books.author} ilike ${starts}`,
+          sql`${books.author} ilike ${contains}`,
+        ];
         orderBy.push(
-          sql`case when ${books.title} ilike ${starts} then 0 when ${books.title} ilike ${contains} then 1 when ${books.author} ilike ${contains} then 2 else 3 end`,
+          sql`case ${sql.join(ranks.map((cond, i) => sql`when ${cond} then ${sql.raw(String(i))}`), sql` `)} else ${sql.raw(String(ranks.length))} end`,
         );
       }
+      // Within the same match bucket, English/Marathi/Hindi editions come first.
+      orderBy.push(sql`case when ${languageInSql(PREFERRED_LANGUAGE_SPELLINGS)} then 0 else 1 end`);
       orderBy.push(asc(books.title));
       break;
     case "author":
