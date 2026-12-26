@@ -22,6 +22,12 @@ function hash(s: string) {
   return Math.abs(h);
 }
 
+// Open Library serves the same cover at several sizes; small thumbnails don't need the large file.
+function coverSrc(url: string, size: "sm" | "md" | "lg") {
+  if (size === "lg") return url;
+  return url.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-L\.jpg$/, "$1-M.jpg");
+}
+
 export function BookCover({
   title,
   author,
@@ -35,9 +41,12 @@ export function BookCover({
   className?: string;
   size?: "sm" | "md" | "lg";
 }) {
-  const [failed, setFailed] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const { t } = useI18n();
-  const showImage = coverUrl && !failed;
+  const src = coverUrl ? coverSrc(coverUrl, size) : null;
+  const showImage = src !== null && failedSrc !== src;
+  const loaded = src !== null && loadedSrc === src;
   const [bg, fg] = CLOTHS[hash(title + author) % CLOTHS.length];
 
   return (
@@ -47,40 +56,47 @@ export function BookCover({
         className,
       )}
     >
-      {showImage ? (
+      {/* The cloth cover is always underneath, so a slow or missing image never leaves a blank card. */}
+      <div
+        className="flex size-full flex-col justify-between p-[9%]"
+        style={{ background: `linear-gradient(160deg, ${bg}, color-mix(in oklch, ${bg} 70%, black))`, color: fg }}
+        role={showImage ? undefined : "img"}
+        aria-label={showImage ? undefined : t("books.coverOf", { title })}
+        aria-hidden={showImage || undefined}
+      >
+        <div className="h-px w-full opacity-50" style={{ background: fg }} />
+        <div className="space-y-[6%] text-center">
+          <p
+            className={cn(
+              "font-heading leading-tight font-semibold text-balance",
+              size === "sm" ? "text-[0.6rem]" : size === "lg" ? "text-2xl" : "text-sm",
+            )}
+          >
+            {title}
+          </p>
+          <p className={cn("tracking-wide uppercase opacity-80", size === "lg" ? "text-xs" : "text-[0.5rem]")}>{author}</p>
+        </div>
+        <div className="h-px w-full opacity-50" style={{ background: fg }} />
+      </div>
+      {showImage && src && (
         // eslint-disable-next-line @next/next/no-img-element -- covers come from arbitrary hosts
         <img
-          src={coverUrl}
+          key={src}
+          src={src}
           alt={t("books.coverOf", { title })}
           loading="lazy"
-          className="size-full object-cover"
-          onError={() => setFailed(true)}
+          decoding="async"
+          className={cn(
+            "absolute inset-0 size-full object-cover transition-opacity duration-300",
+            loaded ? "opacity-100" : "opacity-0",
+          )}
+          onError={() => setFailedSrc(src)}
           onLoad={(e) => {
             // Open Library returns a 1×1 placeholder when it has no cover.
-            if (e.currentTarget.naturalWidth < 10) setFailed(true);
+            if (e.currentTarget.naturalWidth < 10) setFailedSrc(src);
+            else setLoadedSrc(src);
           }}
         />
-      ) : (
-        <div
-          className="flex size-full flex-col justify-between p-[9%]"
-          style={{ background: `linear-gradient(160deg, ${bg}, color-mix(in oklch, ${bg} 70%, black))`, color: fg }}
-          role="img"
-          aria-label={t("books.coverOf", { title })}
-        >
-          <div className="h-px w-full opacity-50" style={{ background: fg }} />
-          <div className="space-y-[6%] text-center">
-            <p
-              className={cn(
-                "font-heading leading-tight font-semibold text-balance",
-                size === "sm" ? "text-[0.6rem]" : size === "lg" ? "text-2xl" : "text-sm",
-              )}
-            >
-              {title}
-            </p>
-            <p className={cn("tracking-wide uppercase opacity-80", size === "lg" ? "text-xs" : "text-[0.5rem]")}>{author}</p>
-          </div>
-          <div className="h-px w-full opacity-50" style={{ background: fg }} />
-        </div>
       )}
       {/* subtle spine shading */}
       <div className="pointer-events-none absolute inset-y-0 left-0 w-[6%] bg-gradient-to-r from-black/25 to-transparent" />

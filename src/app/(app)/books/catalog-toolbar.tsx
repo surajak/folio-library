@@ -175,7 +175,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
               <Button
                 type="button"
                 variant={ai ? "default" : "outline"}
-                className="h-10"
+                className="h-10 flex-1 sm:flex-none"
                 disabled={!aiAvailable}
                 onClick={() => (ai ? update({ ai: null, ...AI_PARAMS, genre: null, available: null, sort: null }) : update({ ai: "1" }))}
               >
@@ -187,7 +187,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
             </TooltipContent>
           </Tooltip>
           {ai && (
-            <Button type="submit" className="h-10" disabled={pending}>
+            <Button type="submit" className="h-10 flex-1 sm:flex-none" disabled={pending}>
               {t("command.search")}
             </Button>
           )}
@@ -200,9 +200,9 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-x-4 sm:gap-y-2">
         <Select value={params.get("genre") ?? "all"} onValueChange={(v) => update({ genre: v })}>
-          <SelectTrigger className="h-8 w-44" aria-label={t("bookFields.genre")}>
+          <SelectTrigger className="h-8 w-40 sm:w-44" aria-label={t("bookFields.genre")}>
             <SelectValue placeholder={t("catalogue.allGenres")} />
           </SelectTrigger>
           <SelectContent>
@@ -215,7 +215,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           </SelectContent>
         </Select>
         <Select value={params.get("sort") ?? "relevance"} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
-          <SelectTrigger className="h-8 w-44" aria-label={t("catalogue.sortBy")}>
+          <SelectTrigger className="h-8 w-40 sm:w-44" aria-label={t("catalogue.sortBy")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

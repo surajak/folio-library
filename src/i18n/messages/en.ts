@@ -393,6 +393,7 @@ export const en = {
     create: "Create invitation",
     revoke: "Revoke",
     empty: "No invitations yet.",
+    emptyHint: "Send an invitation by email and choose the role it grants. The person joins automatically the first time they sign in with that Google account.",
     created: "Invitation created.",
     revoked: "Invitation revoked.",
     reissueHint: "Expired invitations remain stored so they can be reissued by creating a new invite.",

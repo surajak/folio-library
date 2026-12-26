@@ -408,6 +408,7 @@ export const es: Messages = {
     create: "Crear invitación",
     revoke: "Revocar",
     empty: "Todavía no hay invitaciones.",
+    emptyHint: "Envía una invitación por correo y elige el rol que otorga. La persona se une automáticamente la primera vez que inicia sesión con esa cuenta de Google.",
     created: "Invitación creada.",
     revoked: "Invitación revocada.",
     reissueHint: "Las invitaciones caducadas siguen guardadas para poder volver a emitirlas creando una nueva invitación.",

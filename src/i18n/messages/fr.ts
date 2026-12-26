@@ -408,6 +408,7 @@ export const fr: Messages = {
     create: "Créer une invitation",
     revoke: "Révoquer",
     empty: "Aucune invitation pour le moment.",
+    emptyHint: "Envoyez une invitation par e-mail et choisissez le rôle qu'elle accorde. La personne rejoint la bibliothèque automatiquement lors de sa première connexion avec ce compte Google.",
     created: "Invitation créée.",
     revoked: "Invitation révoquée.",
     reissueHint: "Les invitations expirées restent enregistrées afin qu'elles puissent être renouvelées par une nouvelle invitation.",

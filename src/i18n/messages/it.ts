@@ -408,6 +408,7 @@ export const it: Messages = {
     create: "Crea invito",
     revoke: "Revoca",
     empty: "Nessun invito ancora.",
+    emptyHint: "Invia un invito via e-mail e scegli il ruolo che concede. La persona si unisce automaticamente al primo accesso con quell'account Google.",
     created: "Invito creato.",
     revoked: "Invito revocato.",
     reissueHint: "Gli inviti scaduti restano salvati così possono essere riemessi creando un nuovo invito.",

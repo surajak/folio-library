@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LibrarySquare,
   LogOut,
+  MailPlus,
   Menu,
   Moon,
   Plus,
@@ -19,7 +20,7 @@ import {
   Sun,
   Users,
 } from "lucide-react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +51,7 @@ const ICONS: Record<NavItem["icon"], typeof Activity> = {
   loans: BookMarked,
   assistant: Sparkles,
   members: Users,
+  invitations: MailPlus,
   activity: Activity,
   reports: BarChart3,
   settings: Settings,
