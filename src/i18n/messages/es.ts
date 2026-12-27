@@ -52,6 +52,7 @@ export const es: Messages = {
     addBook: "Añadir libro",
     accountMenu: "Menú de la cuenta",
     myLoans: "Mis préstamos",
+    switchAccount: "Cambiar de cuenta",
     signOut: "Cerrar sesión",
     toggleTheme: "Cambiar modo oscuro",
   },

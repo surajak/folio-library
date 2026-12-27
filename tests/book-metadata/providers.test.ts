@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCircuitBreaker, isCoolingDown, recordRateLimit } from "@/lib/book-metadata/circuit-breaker";
 import { BoundedCache } from "@/lib/book-metadata/cache";
-import { defaultGoogleCircuit, googleBooksQuery, mapGoogleItem, searchGoogleBooks } from "@/lib/book-metadata/providers/google-books";
+import { defaultGoogleCircuit, googleBooksQuery, googleCoverUrl, mapGoogleItem, searchGoogleBooks } from "@/lib/book-metadata/providers/google-books";
 import { searchOpenLibrary } from "@/lib/book-metadata/providers/open-library";
 import { defaultCache, mergeSameEdition, searchBookMetadata } from "@/lib/book-metadata/service";
 import type { MetadataProviderResult } from "@/lib/book-metadata/types";
@@ -52,9 +52,10 @@ describe("Google Books provider", () => {
     expect(googleBooksQuery({ isbn: "9780441013593", title: "Dune", author: "Frank Herbert" })).toBe("isbn:9780441013593");
     expect(googleBooksQuery({ text: "Dune - Frank Herbert" })).toBe("dune frank herbert");
     const mapped = mapGoogleItem(googleItem());
-    expect(mapped?.coverUrl).toBe("https://example.com/cover?zoom=0");
+    expect(mapped?.coverUrl).toBe("https://example.com/cover?zoom=1");
     expect(mapped?.isbn13).toBe("9780441013593");
     expect(mapped?.publishedYear).toBe(1965);
+    expect(googleCoverUrl({ thumbnail: "http://example.com/cover?zoom=0&edge=curl" })).toBe("https://example.com/cover?zoom=1&edge=curl");
   });
 
   it("retries 429 responses and trips the circuit breaker after three consecutive rate limits", async () => {

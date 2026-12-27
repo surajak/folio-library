@@ -52,6 +52,7 @@ export const fr: Messages = {
     addBook: "Ajouter un livre",
     accountMenu: "Menu du compte",
     myLoans: "Mes prêts",
+    switchAccount: "Changer de compte",
     signOut: "Se déconnecter",
     toggleTheme: "Basculer le mode sombre",
   },

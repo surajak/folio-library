@@ -51,6 +51,7 @@ export const en = {
     addBook: "Add book",
     accountMenu: "Account menu",
     myLoans: "My loans",
+    switchAccount: "Switch account",
     signOut: "Sign out",
     toggleTheme: "Toggle dark mode",
   },

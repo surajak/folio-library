@@ -35,6 +35,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         Google({
           clientId: productionConfig().googleId,
           clientSecret: productionConfig().googleSecret,
+          authorization: { params: { prompt: "select_account" } },
         }),
       ],
   trustHost: true,

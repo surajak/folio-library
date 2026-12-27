@@ -14,6 +14,7 @@ import {
   Menu,
   Moon,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Sparkles,
@@ -37,7 +38,7 @@ import { Logo } from "@/components/logo";
 import { CommandMenu, useCommandMenu } from "@/components/shell/command-menu";
 import { navFor, type NavItem } from "@/components/shell/nav";
 import { NotificationsBell, type NotificationItem } from "@/components/shell/notifications-bell";
-import { signOutAction } from "@/lib/actions/auth";
+import { signOutAction, switchAccountAction } from "@/lib/actions/auth";
 import { can } from "@/lib/permissions";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/i18n/client";
@@ -200,6 +201,9 @@ export function AppShell({
                   <Link href="/loans">
                     <BookMarked /> {t("shell.myLoans")}
                   </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => switchAccountAction()}>
+                  <RefreshCw /> {t("shell.switchAccount")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => signOutAction()}>
                   <LogOut /> {t("shell.signOut")}

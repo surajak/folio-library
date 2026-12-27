@@ -24,8 +24,10 @@ function hash(s: string) {
 
 // Open Library serves the same cover at several sizes; small thumbnails don't need the large file.
 function coverSrc(url: string, size: "sm" | "md" | "lg") {
-  if (size === "lg") return url;
-  return url.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-L\.jpg$/, "$1-M.jpg");
+  // Legacy Google Books rows were saved with zoom=0, which returns a "not available" placeholder.
+  const normalized = url.replace(/zoom=0(?=[&]|$)/, "zoom=1");
+  if (size === "lg") return normalized;
+  return normalized.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-L\.jpg$/, "$1-M.jpg");
 }
 
 export function BookCover({

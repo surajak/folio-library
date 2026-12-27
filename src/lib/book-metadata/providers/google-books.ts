@@ -40,13 +40,14 @@ export function googleBooksQuery(query: MetadataQuery): string {
   return normalizeText(query.text);
 }
 
-/** Prefers the largest Google Books cover and always upgrades http to https with zoom=0. */
+/** Prefers the largest Google Books cover and always upgrades http to https with zoom=1. */
 export function googleCoverUrl(imageLinks: Record<string, unknown> | undefined): string | null {
   if (!imageLinks) return null;
   for (const size of ["extraLarge", "large", "medium", "thumbnail", "smallThumbnail"]) {
     const raw = imageLinks[size];
     if (typeof raw !== "string" || !raw.startsWith("http")) continue;
-    return raw.replace(/^http:\/\//, "https://").replace(/zoom=\d/, "zoom=0");
+    // zoom=0 makes Google serve its "image not available" placeholder; zoom=1 is the standard cover.
+    return raw.replace(/^http:\/\//, "https://").replace(/zoom=\d+/, "zoom=1");
   }
   return null;
 }
