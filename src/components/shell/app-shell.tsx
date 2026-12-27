@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   Activity,
   BarChart3,
+  BellRing,
   BookMarked,
   LayoutDashboard,
   LibrarySquare,
@@ -39,6 +40,7 @@ import { CommandMenu, useCommandMenu } from "@/components/shell/command-menu";
 import { navFor, type NavItem } from "@/components/shell/nav";
 import { NotificationsBell, type NotificationItem } from "@/components/shell/notifications-bell";
 import { signOutAction, switchAccountAction } from "@/lib/actions/auth";
+import { removePushSubscription } from "@/lib/push-client";
 import { can } from "@/lib/permissions";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/i18n/client";
@@ -124,6 +126,11 @@ export function AppShell({
   const command = useCommandMenu();
   const { t, rich } = useI18n();
 
+  const leaveAccount = async (action: () => Promise<void>) => {
+    await removePushSubscription();
+    action();
+  };
+
   const sidebarFooter = (
     <div className="rounded-lg border bg-card/60 p-3 text-xs text-muted-foreground">
       <p className="font-medium text-foreground">{t("shell.tip")}</p>
@@ -202,10 +209,15 @@ export function AppShell({
                     <BookMarked /> {t("shell.myLoans")}
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => switchAccountAction()}>
+                <DropdownMenuItem asChild>
+                  <Link href="/account">
+                    <BellRing /> {t("shell.notificationsSettings")}
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void leaveAccount(switchAccountAction)}>
                   <RefreshCw /> {t("shell.switchAccount")}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => signOutAction()}>
+                <DropdownMenuItem onSelect={() => void leaveAccount(signOutAction)}>
                   <LogOut /> {t("shell.signOut")}
                 </DropdownMenuItem>
               </DropdownMenuContent>

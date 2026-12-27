@@ -317,6 +317,51 @@ export const notifications = pgTable(
   (t) => [index("notifications_user_idx").on(t.userId, t.readAt)],
 );
 
+export const notificationPreferences = pgTable("notification_preferences", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** Master switch for browser push delivery. */
+  enabled: boolean("enabled").notNull().default(false),
+  /** Per-category switches. JSON so new categories need no schema migration. */
+  categories: jsonb("categories")
+    .$type<Record<string, boolean>>()
+    .notNull()
+    .default(sql`'{"due_reminders": true, "waitlist_available": true}'::jsonb`),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    ...timestamps,
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    notificationId: uuid("notification_id")
+      .notNull()
+      .references(() => notifications.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("push_deliveries_notification_subscription_idx").on(t.notificationId, t.subscriptionId)],
+);
+
 export const reviews = pgTable(
   "reviews",
   {
@@ -403,6 +448,11 @@ export const notificationsRelations = relations(notifications, ({ one }) => ({
   user: one(users, { fields: [notifications.userId], references: [users.id] }),
 }));
 
+export const pushDeliveriesRelations = relations(pushDeliveries, ({ one }) => ({
+  notification: one(notifications, { fields: [pushDeliveries.notificationId], references: [notifications.id] }),
+  subscription: one(pushSubscriptions, { fields: [pushDeliveries.subscriptionId], references: [pushSubscriptions.id] }),
+}));
+
 export const reviewsRelations = relations(reviews, ({ one }) => ({
   book: one(books, { fields: [reviews.bookId], references: [books.id] }),
   user: one(users, { fields: [reviews.userId], references: [users.id] }),
@@ -429,4 +479,6 @@ export type BorrowRequestStatus = (typeof borrowRequestStatus.enumValues)[number
 export type ReturnRequest = typeof returnRequests.$inferSelect;
 export type Fine = typeof fines.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
+export type NotificationPreference = typeof notificationPreferences.$inferSelect;
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type Review = typeof reviews.$inferSelect;
