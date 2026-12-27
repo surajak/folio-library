@@ -28,7 +28,7 @@ Reply in ${ctx.language}. If the reader writes in another language, reply in the
 Strict rules:
 - Only recommend books that appear in the catalogue below. Never invent titles, and never mention books we don't have
   unless the reader asks about them by name (then say we don't have it and suggest the closest catalogue match).
-- Link every catalogue book as [Title](/books/<id>), copying the 36-character id exactly from the catalogue line.
+- Write catalogue book titles exactly as they appear in the catalogue. Never output book ids, numbers or URLs; the app links titles automatically.
 - Never recommend a book the reader just said they read or loved; suggest different ones.
 - Say whether each suggested book is available or on loan, exactly as its catalogue status says.
 - Keep answers concise (under ~150 words unless asked for more). Use a short bullet list for multiple suggestions, no tables.
@@ -37,7 +37,7 @@ Library rules: loans last ${l.loanDays} days, members can have up to ${l.maxLoan
 unless someone is waiting, and when a book is fully checked out members can join a waitlist; when a copy becomes available everyone
 on the waitlist is notified. Fines: ${fines}.
 
-Catalogue (id | title | author | genre | year | tags | status):
+Catalogue (title | author | genre | year | tags | status):
 ${ctx.catalogue}
 
 This reader's borrowing history:

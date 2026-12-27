@@ -329,9 +329,12 @@ export const fr: Messages = {
   scanner: {
     title: "Scanner un code-barres",
     description: "Pointez votre caméra vers le code-barres ISBN au dos du livre.",
+    copyDescription: "Pointez votre caméra vers le code-barres sur l'exemplaire de la bibliothèque.",
     starting: "Démarrage de la caméra…",
     unavailable: "Caméra indisponible. Autorisez l'accès à la caméra ou saisissez l'ISBN ci-dessous.",
+    unavailableCopy: "Caméra indisponible. Autorisez l'accès à la caméra ou saisissez le code-barres ci-dessous.",
     typeIsbn: "…ou saisissez un ISBN",
+    typeCopy: "…ou saisissez le code-barres d'un exemplaire",
     use: "Utiliser",
   },
   desk: {

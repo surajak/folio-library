@@ -329,9 +329,12 @@ export const it: Messages = {
   scanner: {
     title: "Scansiona un codice a barre",
     description: "Inquadra con la fotocamera il codice a barre ISBN sul retro del libro.",
+    copyDescription: "Inquadra con la fotocamera il codice a barre sulla copia della biblioteca.",
     starting: "Avvio della fotocamera…",
     unavailable: "Fotocamera non disponibile. Consenti l'accesso alla fotocamera o digita l'ISBN qui sotto.",
+    unavailableCopy: "Fotocamera non disponibile. Consenti l'accesso alla fotocamera o digita il codice qui sotto.",
     typeIsbn: "…oppure digita un ISBN",
+    typeCopy: "…oppure digita il codice di una copia",
     use: "Usa",
   },
   desk: {

@@ -9,20 +9,32 @@ import { useI18n } from "@/i18n/client";
 
 type Detector = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
 
-const looksLikeIsbn = (v: string) => /^(97[89]\d{10}|\d{9}[\dX])$/.test(v.replace(/[-\s]/g, ""));
+export type BarcodeScanMode = "isbn" | "copy";
+
+const looksLikeIsbn = (v: string) => /^(97[89]\d{10}|\d{9}[\dX])$/.test(v);
+
+/** Normalises a scanned code; ISBNs drop separators and must validate, copy barcodes keep hyphens. */
+export function scannedBarcode(raw: string, mode: BarcodeScanMode, validate = true): string | null {
+  const clean = mode === "copy" ? raw.trim().toUpperCase() : raw.replace(/[-\s]/g, "");
+  if (!clean) return null;
+  if (validate && mode === "isbn" && !looksLikeIsbn(clean)) return null;
+  return clean;
+}
 
 /**
- * Scans EAN-13 / ISBN barcodes with the device camera. Uses the native BarcodeDetector
- * API where available (Chrome, Android) and falls back to ZXing everywhere else.
+ * Scans barcodes with the device camera. Uses the native BarcodeDetector API where
+ * available (Chrome, Android) and falls back to ZXing everywhere else.
  */
 export function BarcodeScannerDialog({
   open,
   onOpenChange,
   onDetected,
+  mode = "isbn",
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  onDetected: (isbn: string) => void;
+  onDetected: (code: string) => void;
+  mode?: BarcodeScanMode;
 }) {
   const { t } = useI18n();
   return (
@@ -30,16 +42,16 @@ export function BarcodeScannerDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("scanner.title")}</DialogTitle>
-          <DialogDescription>{t("scanner.description")}</DialogDescription>
+          <DialogDescription>{t(mode === "copy" ? "scanner.copyDescription" : "scanner.description")}</DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so the camera starts and stops with the dialog. */}
-        {open && <Scanner onDetected={onDetected} />}
+        {open && <Scanner mode={mode} onDetected={onDetected} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Scanner({ onDetected }: { onDetected: (isbn: string) => void }) {
+function Scanner({ onDetected, mode }: { onDetected: (code: string) => void; mode: BarcodeScanMode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const { t } = useI18n();
   const [status, setStatus] = useState<"starting" | "scanning" | "error">("starting");
@@ -56,8 +68,8 @@ function Scanner({ onDetected }: { onDetected: (isbn: string) => void }) {
 
     const done = (code: string) => {
       if (stopped) return;
-      const clean = code.replace(/[-\s]/g, "");
-      if (!looksLikeIsbn(clean)) return;
+      const clean = scannedBarcode(code, mode);
+      if (!clean) return;
       stopped = true;
       onDetectedRef.current(clean);
     };
@@ -72,7 +84,12 @@ function Scanner({ onDetected }: { onDetected: (isbn: string) => void }) {
           video.srcObject = stream;
           await video.play();
           setStatus("scanning");
-          const detector = new NativeDetector({ formats: ["ean_13", "ean_8", "upc_a"] });
+          const detector = new NativeDetector({
+            formats:
+              mode === "copy"
+                ? ["code_128", "code_39", "code_93", "ean_13", "ean_8", "upc_a"]
+                : ["ean_13", "ean_8", "upc_a"],
+          });
           const tick = async () => {
             if (stopped) return;
             try {
@@ -101,7 +118,7 @@ function Scanner({ onDetected }: { onDetected: (isbn: string) => void }) {
       zxingControls?.stop();
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [mode]);
 
   return (
     <>
@@ -118,7 +135,7 @@ function Scanner({ onDetected }: { onDetected: (isbn: string) => void }) {
               </>
             ) : (
               <>
-                <CameraOff className="size-6" /> {t("scanner.unavailable")}
+                <CameraOff className="size-6" /> {t(mode === "copy" ? "scanner.unavailableCopy" : "scanner.unavailable")}
               </>
             )}
           </div>
@@ -128,10 +145,16 @@ function Scanner({ onDetected }: { onDetected: (isbn: string) => void }) {
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (manual.trim()) onDetected(manual.replace(/[-\s]/g, ""));
+          const code = scannedBarcode(manual, mode, false);
+          if (code) onDetected(code);
         }}
       >
-        <Input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t("scanner.typeIsbn")} inputMode="numeric" />
+        <Input
+          value={manual}
+          onChange={(e) => setManual(e.target.value)}
+          placeholder={t(mode === "copy" ? "scanner.typeCopy" : "scanner.typeIsbn")}
+          inputMode={mode === "copy" ? "text" : "numeric"}
+        />
         <Button type="submit" variant="secondary">
           {t("scanner.use")}
         </Button>

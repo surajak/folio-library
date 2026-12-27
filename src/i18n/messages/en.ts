@@ -320,9 +320,12 @@ export const en = {
   scanner: {
     title: "Scan a barcode",
     description: "Point your camera at the ISBN barcode on the back of the book.",
+    copyDescription: "Point your camera at the barcode on the library copy.",
     starting: "Starting camera…",
     unavailable: "Camera unavailable. Allow camera access, or type the ISBN below.",
+    unavailableCopy: "Camera unavailable. Allow camera access, or type the barcode below.",
     typeIsbn: "…or type an ISBN",
+    typeCopy: "…or type a copy barcode",
     use: "Use",
   },
   desk: {

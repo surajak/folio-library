@@ -329,9 +329,12 @@ export const es: Messages = {
   scanner: {
     title: "Escanear un código de barras",
     description: "Apunta la cámara al código de barras ISBN de la contraportada.",
+    copyDescription: "Apunta la cámara al código de barras del ejemplar de la biblioteca.",
     starting: "Iniciando la cámara…",
     unavailable: "Cámara no disponible. Permite el acceso a la cámara o escribe el ISBN abajo.",
+    unavailableCopy: "Cámara no disponible. Permite el acceso a la cámara o escribe el código abajo.",
     typeIsbn: "…o escribe un ISBN",
+    typeCopy: "…o escribe el código de un ejemplar",
     use: "Usar",
   },
   desk: {
