@@ -58,9 +58,11 @@ const TONE = {
 export function NotificationsBell({
   items,
   unread,
+  now,
 }: {
   items: NotificationItem[];
   unread: number;
+  now: number;
 }) {
   const router = useRouter();
   const { t, relative } = useI18n();
@@ -119,7 +121,7 @@ export function NotificationsBell({
                       <span className="block text-sm font-medium">{n.title}</span>
                       <span className="block text-xs text-muted-foreground">{n.body}</span>
                       <span className="block text-[0.7rem] text-muted-foreground">
-                        {relative(n.createdAt)}
+                        {relative(n.createdAt, now)}
                       </span>
                     </span>
                     {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label={t("notifications.unread")} />}

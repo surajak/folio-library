@@ -46,7 +46,7 @@ function useRun() {
   return { pending, key, run };
 }
 
-export function CopiesPanel({ bookId, copies, canEdit }: { bookId: string; copies: CopyRow[]; canEdit: boolean }) {
+export function CopiesPanel({ bookId, copies, canEdit, now }: { bookId: string; copies: CopyRow[]; canEdit: boolean; now: number }) {
   const { pending, key, run } = useRun();
   const { t, date } = useI18n();
   const [count, setCount] = useState("1");
@@ -56,7 +56,7 @@ export function CopiesPanel({ bookId, copies, canEdit }: { bookId: string; copie
 
   const row = (c: CopyRow) => {
     const busy = pending && key === c.id;
-    const overdue = c.loan && new Date(c.loan.dueAt) < new Date();
+    const overdue = c.loan && new Date(c.loan.dueAt).getTime() < now;
     return (
       <TableRow key={c.id} className={cn(c.status !== "active" && "opacity-70")}>
         <TableCell className="font-mono text-sm">{c.barcode}</TableCell>

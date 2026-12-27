@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import { BookGrid, BookTable } from "@/components/books/book-views";
 import { EmptyState, PageHeader } from "@/components/books/bits";
 import { aiEnabled } from "@/lib/ai";
-import { getGenres, searchBooks, SEARCH_FIELDS, SORTS, type BookSearch, type SearchField, type Sort } from "@/lib/library";
+import { getGenres, searchBooks, SEARCH_FIELDS, SEARCH_LANGUAGES, SORTS, type BookSearch, type SearchField, type SearchLanguage, type Sort } from "@/lib/library";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
-import { CatalogToolbar } from "./catalog-toolbar";
+import { CatalogToolbar, TrySmartSearch } from "./catalog-toolbar";
 import { ImportCsvButton } from "./import-csv";
 import { getI18n } from "@/i18n/server";
 
@@ -24,6 +24,8 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
   const sp = await searchParams;
   const q = one(sp.q)?.trim() ?? "";
   const field = (SEARCH_FIELDS as readonly string[]).includes(one(sp.field) ?? "") ? (one(sp.field) as SearchField) : "all";
+  const languageParam = one(sp.language);
+  const language = (SEARCH_LANGUAGES as readonly string[]).includes(languageParam ?? "") ? (languageParam as SearchLanguage) : undefined;
   const sortParam = one(sp.sort);
   const sort = (SORTS as readonly string[]).includes(sortParam ?? "") ? (sortParam as Sort) : undefined;
   const view = one(sp.view) === "table" ? "table" : "grid";
@@ -37,6 +39,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
     q: interpretation ? one(sp.kw)?.trim() || undefined : q,
     field: interpretation ? "all" : field,
     genre: one(sp.genre) || undefined,
+    language,
     availableOnly: one(sp.available) === "1",
     yearFrom: interpretation ? year(one(sp.from)) : undefined,
     yearTo: interpretation ? year(one(sp.to)) : undefined,
@@ -51,6 +54,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
   }
 
   const staff = can(user.role, "books:manage");
+  const aiAvailable = aiEnabled();
   const chips = interpretation
     ? [
         filters.genre && t("catalogue.chipGenre", { genre: filters.genre }),
@@ -84,7 +88,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
         }
       />
 
-      <CatalogToolbar genres={genres} aiAvailable={aiEnabled()} />
+      <CatalogToolbar genres={genres} aiAvailable={aiAvailable} />
 
       {interpretation && (
         <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-accent/50 px-4 py-3 text-sm">
@@ -100,7 +104,10 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
       <div className="mt-6">
         {books.length === 0 ? (
           <EmptyState icon={<SearchX className="size-5" />} title={t("catalogue.noneTitle")}>
-            {rich("catalogue.noneBody", { smart: <strong>{t("catalogue.smartSearch")}</strong> })}
+            <div>
+              {rich("catalogue.noneBody", { smart: <strong>{t("catalogue.smartSearch")}</strong> })}
+              {q && !interpretation && aiAvailable && field !== "isbn" && <TrySmartSearch query={q} genres={genres} />}
+            </div>
           </EmptyState>
         ) : view === "table" ? (
           <BookTable books={books} />

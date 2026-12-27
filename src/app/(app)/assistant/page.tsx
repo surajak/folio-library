@@ -35,7 +35,7 @@ export default async function AssistantPage({ searchParams }: PageProps<"/assist
     catalogue: catalogue
       .map(
         (b) =>
-          `${b.id} | ${b.title} | ${b.author} | ${b.genre ?? ""} | ${b.publishedYear ?? ""} | ${b.tags.join(", ")} | ${
+          `${b.title} | ${b.author} | ${b.genre ?? ""} | ${b.publishedYear ?? ""} | ${b.tags.join(", ")} | ${
             b.available > 0 ? `available (${b.available} of ${b.totalCopies})` : b.waitingHolds ? `on loan, ${b.waitingHolds} waiting` : "on loan"
           }`,
       )

@@ -1,6 +1,7 @@
+import { MailPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { PageHeader } from "@/components/books/bits";
+import { EmptyState, PageHeader } from "@/components/books/bits";
 import { getDb } from "@/lib/db/client";
 import { listInvitations } from "@/lib/invitations";
 import { requirePermissionPage } from "@/lib/session";
@@ -27,7 +28,9 @@ export default async function InvitationsPage() {
       </div>
 
       {invites.length === 0 ? (
-        <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">{t("invitations.empty")}</p>
+        <EmptyState icon={<MailPlus className="size-5" />} title={t("invitations.empty")}>
+          {t("invitations.emptyHint")}
+        </EmptyState>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
           <Table>

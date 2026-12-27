@@ -17,7 +17,7 @@ const statusKey = {
 } as const;
 
 /** The member's own return requests; pending rows show a countdown and withdraw control. */
-export function MyReturnRequests({ requests }: { requests: ReturnRequestView[] }) {
+export function MyReturnRequests({ requests, now }: { requests: ReturnRequestView[]; now: number }) {
   const [pending, start] = useTransition();
   const { t, relative } = useI18n();
   if (!requests.length) return null;
@@ -38,7 +38,7 @@ export function MyReturnRequests({ requests }: { requests: ReturnRequestView[] }
             <span className="font-medium">{r.title}</span>
             <Badge variant="outline">{t(statusKey[r.status])}</Badge>
             {r.status === "pending" && (
-              <span className="text-muted-foreground">{t("loansPage.returnExpiresIn", { when: relative(new Date(r.expiresAt)) })}</span>
+              <span className="text-muted-foreground">{t("loansPage.returnExpiresIn", { when: relative(new Date(r.expiresAt), now) })}</span>
             )}
             {r.status === "pending" && (
               <Button size="sm" variant="outline" className="ml-auto" disabled={pending} onClick={() => withdraw(r.id)}>

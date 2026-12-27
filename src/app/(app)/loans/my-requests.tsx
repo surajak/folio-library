@@ -17,7 +17,7 @@ const statusKey = {
 } as const;
 
 /** The member's own borrowing requests, with a withdraw control while one is pending. */
-export function MyRequests({ requests }: { requests: RequestView[] }) {
+export function MyRequests({ requests, now }: { requests: RequestView[]; now: number }) {
   const [pending, start] = useTransition();
   const { t, relative } = useI18n();
   if (!requests.length) return null;
@@ -39,7 +39,7 @@ export function MyRequests({ requests }: { requests: RequestView[] }) {
             <Badge variant="outline">{t(statusKey[r.status])}</Badge>
             <span className="text-muted-foreground">{t("loansPage.requestedDays", { count: r.requestedDays })}</span>
             {r.status === "pending" && (
-              <span className="text-muted-foreground">{t("loansPage.expiresIn", { when: relative(new Date(r.expiresAt)) })}</span>
+              <span className="text-muted-foreground">{t("loansPage.expiresIn", { when: relative(new Date(r.expiresAt), now) })}</span>
             )}
             {r.status === "pending" && (
               <Button size="sm" variant="outline" className="ml-auto" disabled={pending} onClick={() => withdraw(r.id)}>

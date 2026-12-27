@@ -9,7 +9,7 @@ import type { RequestView } from "@/lib/borrow-requests";
 import { useI18n } from "@/i18n/client";
 
 /** Staff queue of live borrowing requests: check one out or withdraw it. */
-export function PendingRequests({ requests }: { requests: RequestView[] }) {
+export function PendingRequests({ requests, now }: { requests: RequestView[]; now: number }) {
   const [pending, start] = useTransition();
   const { t, relative } = useI18n();
   if (!requests.length) return null;
@@ -31,7 +31,7 @@ export function PendingRequests({ requests }: { requests: RequestView[] }) {
             <span className="text-muted-foreground">{r.memberName}</span>
             <span className="font-mono text-xs text-muted-foreground">{r.barcode}</span>
             <span className="text-muted-foreground">{t("loansPage.requestedDays", { count: r.requestedDays })}</span>
-            <span className="text-muted-foreground">{t("loansPage.expiresIn", { when: relative(new Date(r.expiresAt)) })}</span>
+            <span className="text-muted-foreground">{t("loansPage.expiresIn", { when: relative(new Date(r.expiresAt), now) })}</span>
             <span className="ml-auto flex gap-2">
               <Button size="sm" disabled={pending} onClick={() => act(() => checkoutBorrowRequestAction(r.id))}>
                 {pending && <Loader2 className="animate-spin" />} {t("loansPage.checkOutRequest")}

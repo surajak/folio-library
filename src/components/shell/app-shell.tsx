@@ -10,16 +10,18 @@ import {
   LayoutDashboard,
   LibrarySquare,
   LogOut,
+  MailPlus,
   Menu,
   Moon,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Sparkles,
   Sun,
   Users,
 } from "lucide-react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +38,7 @@ import { Logo } from "@/components/logo";
 import { CommandMenu, useCommandMenu } from "@/components/shell/command-menu";
 import { navFor, type NavItem } from "@/components/shell/nav";
 import { NotificationsBell, type NotificationItem } from "@/components/shell/notifications-bell";
-import { signOutAction } from "@/lib/actions/auth";
+import { signOutAction, switchAccountAction } from "@/lib/actions/auth";
 import { can } from "@/lib/permissions";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/i18n/client";
@@ -50,6 +52,7 @@ const ICONS: Record<NavItem["icon"], typeof Activity> = {
   loans: BookMarked,
   assistant: Sparkles,
   members: Users,
+  invitations: MailPlus,
   activity: Activity,
   reports: BarChart3,
   settings: Settings,
@@ -108,11 +111,13 @@ export function AppShell({
   user,
   badges,
   notifications,
+  now,
   children,
 }: {
   user: CurrentUser;
   badges: Record<string, number>;
   notifications: { unread: number; items: NotificationItem[] };
+  now: number;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -171,7 +176,7 @@ export function AppShell({
                 </Link>
               </Button>
             )}
-            <NotificationsBell items={notifications.items} unread={notifications.unread} />
+            <NotificationsBell items={notifications.items} unread={notifications.unread} now={now} />
             <LanguageSwitcher />
             <ThemeToggle />
             <DropdownMenu>
@@ -196,6 +201,9 @@ export function AppShell({
                   <Link href="/loans">
                     <BookMarked /> {t("shell.myLoans")}
                   </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => switchAccountAction()}>
+                  <RefreshCw /> {t("shell.switchAccount")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => signOutAction()}>
                   <LogOut /> {t("shell.signOut")}

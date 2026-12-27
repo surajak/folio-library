@@ -1,11 +1,18 @@
 "use client"
 
-import { useTheme } from "next-themes"
+import { useSyncExternalStore } from "react"
+import { useTheme } from "@/components/theme-provider"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
+const subscribe = () => () => {}
+// False on the server and during hydration, true afterwards, so the stored theme only applies once mounted.
+const useHydrated = () => useSyncExternalStore(subscribe, () => true, () => false)
+
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  const { resolvedTheme } = useTheme()
+  const hydrated = useHydrated()
+  const theme = hydrated && resolvedTheme ? resolvedTheme : "system"
 
   return (
     <Sonner

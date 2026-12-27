@@ -94,7 +94,7 @@ describe("translations", () => {
     expect(fr.t("errors.finesBlock", { amount: { cents: 575, currency: "INR" } })).toMatch(/₹5\.75/);
     expect(en.money(575)).toBe("₹5.75");
     expect(es.date(new Date("2026-03-05T12:00:00Z"), "short", "UTC")).toMatch(/5 mar/);
-    expect(translatorFor("it").relative(Date.now() - 5 * 86_400_000)).toBe("5 giorni fa");
+    expect(translatorFor("it").relative(Date.now() - 5 * 86_400_000, Date.now())).toBe("5 giorni fa");
   });
 
   it("fills placeholders with React elements in rich text", () => {

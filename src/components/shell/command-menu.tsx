@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { BookOpen, Moon, Plus, Search, Sparkles } from "lucide-react";
 import {
   Command,
