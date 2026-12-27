@@ -388,4 +388,53 @@ describe("borrow requests", () => {
 
     expect((await db.select().from(borrowRequests).where(eq(borrowRequests.id, request.id)))[0]).toMatchObject({ status: "expired", closeReason: "time" });
   }, TIMEOUT);
+
+  it("creates a borrow request for a book with available copies and no waitlist", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db, 1);
+
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    expect(request.status).toBe("pending");
+    expect(request.bookId).toBe(book.id);
+    expect(request.userId).toBe(member.id);
+  }, TIMEOUT);
+
+  it("creates a borrow request when another member has a pending request on a different copy", async () => {
+    const [member, other] = await Promise.all([makeUser(db), makeUser(db)]);
+    const book = await makeBook(db, 2);
+    const [firstRequest] = await db
+      .insert(borrowRequests)
+      .values({
+        bookId: book.id,
+        copyId: (await db.select().from(copies).where(eq(copies.bookId, book.id))).map((c) => c.id)[0],
+        userId: other.id,
+        requestedDays: library.loanDays,
+        expiresAt: new Date(Date.now() + REQUEST_TTL_MS),
+      })
+      .returning();
+
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    expect(request.status).toBe("pending");
+    expect(request.copyId).not.toBe(firstRequest.copyId);
+  }, TIMEOUT);
+
+  it("creates a borrow request after an expired request releases the copy", async () => {
+    const member = await makeUser(db);
+    const book = await makeBook(db, 1);
+    const [copy] = await db.select().from(copies).where(eq(copies.bookId, book.id));
+    await db.insert(borrowRequests).values({
+      bookId: book.id,
+      copyId: copy.id,
+      userId: member.id,
+      requestedDays: library.loanDays,
+      expiresAt: new Date(Date.now() - 1),
+    });
+
+    const request = await createBorrowRequest(db, { bookId: book.id, userId: member.id });
+
+    expect(request.status).toBe("pending");
+    expect(request.copyId).toBe(copy.id);
+  }, TIMEOUT);
 });
