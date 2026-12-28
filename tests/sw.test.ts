@@ -94,6 +94,28 @@ const cases: { name: string; input: unknown; expected: string }[] = [
 ];
 
 describe("service worker notification URLs", () => {
+  it("displays a push notification with title, body, icon, badge, tag and data", async () => {
+    const worker = createWorker();
+    let pending: Promise<unknown> | undefined;
+    listenerFor(worker.listeners, "push")({
+      data: { json: () => ({ title: "Book reminder", body: "Return your book.", href: "/books/123", notificationId: "n1" }), text: () => "" },
+      waitUntil(promise) {
+        pending = promise;
+      },
+    });
+    await pending;
+    expect(worker.notifications[0]).toEqual({
+      title: "Book reminder",
+      options: {
+        body: "Return your book.",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag: "n1",
+        data: { url: `${ORIGIN}/books/123`, notificationId: "n1" },
+      },
+    });
+  });
+
   it.each(cases)("uses the same-origin URL for push notification $name", async ({ input, expected }) => {
     const data = await dispatchPush(input);
     expect(data.url).toBe(expected);

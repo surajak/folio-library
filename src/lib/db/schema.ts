@@ -327,7 +327,7 @@ export const notificationPreferences = pgTable("notification_preferences", {
   categories: jsonb("categories")
     .$type<Record<string, boolean>>()
     .notNull()
-    .default(sql`'{"due_reminders": true, "waitlist_available": true}'::jsonb`),
+    .default(sql`'{"due_reminders": true, "waitlist_available": true, "new_arrivals": true}'::jsonb`),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -360,6 +360,75 @@ export const pushDeliveries = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("push_deliveries_notification_subscription_idx").on(t.notificationId, t.subscriptionId)],
+);
+
+export const newArrivals = pgTable(
+  "new_arrivals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("new_arrivals_book_idx").on(t.bookId)],
+);
+
+export const newArrivalDispatches = pgTable(
+  "new_arrival_dispatches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    href: text("href").notNull(),
+    bookCount: integer("book_count").notNull(),
+    ...timestamps,
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("new_arrival_dispatches_user_created_idx").on(t.userId, t.createdAt),
+    index("new_arrival_dispatches_user_sent_idx").on(t.userId, t.sentAt),
+    uniqueIndex("new_arrival_dispatches_one_open_per_user_idx").on(t.userId).where(sql`${t.sentAt} is null`),
+  ],
+);
+
+export const newArrivalDispatchBooks = pgTable(
+  "new_arrival_dispatch_books",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dispatchId: uuid("dispatch_id")
+      .notNull()
+      .references(() => newArrivalDispatches.id, { onDelete: "cascade" }),
+    arrivalId: uuid("arrival_id")
+      .notNull()
+      .references(() => newArrivals.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    uniqueIndex("new_arrival_dispatch_books_dispatch_arrival_idx").on(t.dispatchId, t.arrivalId),
+    uniqueIndex("new_arrival_dispatch_books_user_arrival_idx").on(t.userId, t.arrivalId),
+    index("new_arrival_dispatch_books_arrival_idx").on(t.arrivalId),
+  ],
+);
+
+export const newArrivalDeliveries = pgTable(
+  "new_arrival_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dispatchId: uuid("dispatch_id")
+      .notNull()
+      .references(() => newArrivalDispatches.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("new_arrival_deliveries_dispatch_subscription_idx").on(t.dispatchId, t.subscriptionId)],
 );
 
 export const reviews = pgTable(
@@ -481,4 +550,6 @@ export type Fine = typeof fines.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+export type NewArrival = typeof newArrivals.$inferSelect;
+export type NewArrivalDispatch = typeof newArrivalDispatches.$inferSelect;
 export type Review = typeof reviews.$inferSelect;

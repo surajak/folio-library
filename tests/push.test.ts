@@ -14,6 +14,7 @@ import {
   getPushPreferences,
   isPushEndpoint,
   savePushPreferences,
+  sendTestPush,
   upsertPushSubscription,
 } from "@/lib/push";
 import { createTestDb, makeLibrary, makeUser } from "./helpers/db";
@@ -75,26 +76,32 @@ beforeEach(() => {
 });
 
 describe("push preferences and subscriptions", () => {
-  it("defaults to off with both categories on and persists updates", async () => {
+  it("defaults to off with all categories on and persists updates", async () => {
     const db = await createTestDb();
     await makeLibrary(db);
     const user = await makeUser(db);
 
     expect(await getPushPreferences(db, user.id)).toEqual({
       enabled: false,
-      categories: { due_reminders: true, waitlist_available: true },
+      categories: { due_reminders: true, waitlist_available: true, new_arrivals: true },
     });
 
     await savePushPreferences(db, user.id, { enabled: true, categories: { due_reminders: false } });
     expect(await getPushPreferences(db, user.id)).toEqual({
       enabled: true,
-      categories: { due_reminders: false, waitlist_available: true },
+      categories: { due_reminders: false, waitlist_available: true, new_arrivals: true },
     });
 
     await savePushPreferences(db, user.id, { categories: { waitlist_available: false } });
     expect(await getPushPreferences(db, user.id)).toEqual({
       enabled: true,
-      categories: { due_reminders: false, waitlist_available: false },
+      categories: { due_reminders: false, waitlist_available: false, new_arrivals: true },
+    });
+
+    await savePushPreferences(db, user.id, { categories: { new_arrivals: false } });
+    expect(await getPushPreferences(db, user.id)).toEqual({
+      enabled: true,
+      categories: { due_reminders: false, waitlist_available: false, new_arrivals: false },
     });
   });
 
@@ -376,7 +383,73 @@ describe("push preference storage is per user", () => {
     expect(b).toHaveLength(1);
     expect(await getPushPreferences(db, bob.id)).toEqual({
       enabled: false,
-      categories: { due_reminders: true, waitlist_available: true },
+      categories: { due_reminders: true, waitlist_available: true, new_arrivals: true },
     });
   });
 });
+
+describe("manual test push", () => {
+  it("sends a test notification to the admin's registered browsers without exposing secrets", async () => {
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
+    await addSub(db, admin.id, "admin-1");
+    await addSub(db, admin.id, "admin-2");
+
+    const result = await sendTestPush(db, admin.id);
+    expect(result).toEqual({ sent: 2, failed: 0, removed: 0 });
+    expect(webpush.sendNotification).toHaveBeenCalledTimes(2);
+    for (const call of webpush.sendNotification.mock.calls) {
+      const payload = JSON.parse(call[1] as string);
+      expect(Object.keys(payload).sort()).toEqual(["body", "href", "notificationId", "title"]);
+      expect(payload.href).toBe("/account");
+      expect(payload.notificationId).toMatch(/^test-/);
+      expect(JSON.stringify(payload)).not.toContain("test-private-key");
+      expect(JSON.stringify(payload)).not.toContain("admin-1");
+    }
+    expect(callOptions()).toEqual({ vapidDetails: { subject: "mailto:test@example.com", publicKey: "test-public-key", privateKey: "test-private-key" }, TTL: 86400, urgency: "normal" });
+  });
+
+  it("reports when the user has no subscribed browser", async () => {
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
+
+    expect(await sendTestPush(db, admin.id)).toEqual({ sent: 0, failed: 0, removed: 0, noSubscriptions: true });
+    expect(webpush.sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("removes expired subscriptions and reports failures", async () => {
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
+    await addSub(db, admin.id, "gone");
+
+    webpush.sendNotification.mockRejectedValueOnce(Object.assign(new Error("Gone"), { statusCode: 410 }));
+    expect(await sendTestPush(db, admin.id)).toEqual({ sent: 0, failed: 0, removed: 1 });
+    expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, admin.id))).toHaveLength(0);
+
+    await addSub(db, admin.id, "flaky");
+    webpush.sendNotification.mockRejectedValueOnce(Object.assign(new Error("Server error"), { statusCode: 500 }));
+    expect(await sendTestPush(db, admin.id)).toEqual({ sent: 0, failed: 1, removed: 0 });
+    expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, admin.id))).toHaveLength(1);
+  });
+
+  it("skips cleanly when VAPID configuration is missing or invalid", async () => {
+    const db = await createTestDb();
+    await makeLibrary(db);
+    const admin = await makeUser(db, "admin");
+    await addSub(db, admin.id, "admin");
+
+    vi.stubEnv("VAPID_PRIVATE_KEY", "");
+    expect(await sendTestPush(db, admin.id)).toEqual({ sent: 0, failed: 0, removed: 0, skipped: true });
+    vi.stubEnv("VAPID_PRIVATE_KEY", "test-private-key");
+    vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "");
+    expect(await sendTestPush(db, admin.id)).toEqual({ sent: 0, failed: 0, removed: 0, skipped: true });
+    expect(webpush.sendNotification).not.toHaveBeenCalled();
+  });
+});
+
+function callOptions() {
+  return (webpush.sendNotification.mock.calls[0] as unknown[])[2];
+}

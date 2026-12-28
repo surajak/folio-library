@@ -13,7 +13,7 @@ import {
   type PushBrowserState,
   type PushSetupFailure,
 } from "@/lib/push-client";
-import { updatePushPreferences } from "@/lib/actions/push";
+import { updatePushPreferences, sendTestPushToMe } from "@/lib/actions/push";
 import type { PushPreferences } from "@/lib/push";
 import type { Translator } from "@/i18n";
 import { useI18n } from "@/i18n/client";
@@ -92,16 +92,19 @@ export function NotificationSettings({
   initial,
   publicKey,
   configured,
+  isAdmin = false,
 }: {
   initial: PushPreferences;
   publicKey: string;
   configured: boolean;
+  isAdmin?: boolean;
 }) {
   const { t } = useI18n();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [categories, setCategories] = useState(initial.categories);
   const [browser, setBrowser] = useState<PushBrowserState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
 
   const refreshBrowser = async () => setBrowser(await getPushBrowserState());
 
@@ -178,6 +181,19 @@ export function NotificationSettings({
     }
   };
 
+  const sendTest = async () => {
+    if (testing) return;
+    setTesting(true);
+    try {
+      const res = await sendTestPushToMe();
+      if (res.ok) {
+        if (res.message) toast.success(res.message);
+      } else toast.error(res.error);
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const permission = browser?.permission ?? "default";
   const statusKey =
     !configured
@@ -248,7 +264,33 @@ export function NotificationSettings({
             onCheckedChange={(next) => void toggleCategory("waitlist_available", next)}
             disabled={busy}
           />
+          <ToggleRow
+            id="push-new-arrivals"
+            title={t("push.newArrivals")}
+            description={t("push.newArrivalsHint")}
+            checked={categories.new_arrivals}
+            onCheckedChange={(next) => void toggleCategory("new_arrivals", next)}
+            disabled={busy}
+          />
         </div>
+
+        {isAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-3.5">
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium">{t("push.testTitle")}</p>
+              <p className="text-xs text-muted-foreground">{t("push.testHint")}</p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void sendTest()}
+              disabled={testing || busy || !configured}
+            >
+              {testing ? <Loader2 className="animate-spin" /> : <BellRing className="size-4" />} {t("push.testButton")}
+            </Button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <p>{t("push.dailyNote")}</p>

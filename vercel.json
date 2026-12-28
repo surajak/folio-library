@@ -3,6 +3,7 @@
   "regions": ["fra1"],
   "crons": [
     { "path": "/api/cron/daily", "schedule": "0 4 * * *" },
-    { "path": "/api/cron/push", "schedule": "30 10 * * *" }
+    { "path": "/api/cron/push", "schedule": "30 10 * * *" },
+    { "path": "/api/cron/new-arrivals", "schedule": "0 */3 * * *" }
   ]
 }

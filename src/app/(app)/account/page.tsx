@@ -24,6 +24,7 @@ export default async function AccountPage() {
           initial={preferences}
           publicKey={publicVapidKey()}
           configured={pushConfigured()}
+          isAdmin={user.role === "admin"}
         />
       </div>
     </div>

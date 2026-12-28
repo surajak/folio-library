@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { activity, books, copyConditionEnum, copyStatusEnum, loans } from "@/lib/db/schema";
 import { addCopies, LibraryError, updateCopy } from "@/lib/library";
+import { recordNewArrival } from "@/lib/new-arrivals";
 import { authorize } from "@/lib/session";
 import { bookInput, type BookInput } from "@/lib/validation";
 import { parseCsv } from "@/lib/csv";
@@ -35,6 +36,7 @@ export async function createBook(input: BookInput) {
         ...activityText("activity.bookCreate", { member: user.name, title: created.title }),
       });
       await addCopies({ bookId: created.id, count, condition: "new", actorId: null }, tx);
+      await recordNewArrival(tx, created.id, created.createdAt);
       return created;
     });
     revalidatePath("/", "layout");
@@ -190,6 +192,7 @@ export async function importBooksCsv(csv: string) {
         await addCopies({ bookId: b.id, count: valid[i].copies, condition: "new", actorId: null }, tx);
         n += valid[i].copies;
       }
+      await recordNewArrival(tx, created.map((b) => b.id));
       await tx.insert(activity).values({
         actorId: user.id,
         action: "book.import",

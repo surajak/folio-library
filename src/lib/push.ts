@@ -1,4 +1,5 @@
 // Browser push notifications. Kept free of `server-only` so scripts and tests can import it.
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import { sendNotification } from "web-push";
 import type { DB } from "@/lib/db/client";
@@ -10,7 +11,7 @@ import {
   type Notification,
 } from "@/lib/db/schema";
 
-export const PUSH_CATEGORIES = ["due_reminders", "waitlist_available"] as const;
+export const PUSH_CATEGORIES = ["due_reminders", "waitlist_available", "new_arrivals"] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number];
 export type PushPreferences = {
   enabled: boolean;
@@ -20,6 +21,7 @@ export type PushPreferences = {
 export const DEFAULT_PUSH_CATEGORIES: Record<PushCategory, boolean> = {
   due_reminders: true,
   waitlist_available: true,
+  new_arrivals: true,
 };
 
 const CATEGORY_BY_KIND: Partial<Record<Notification["kind"], PushCategory>> = {
@@ -40,6 +42,7 @@ export function normalizePushCategories(input: unknown): Record<PushCategory, bo
   return {
     due_reminders: typeof raw.due_reminders === "boolean" ? raw.due_reminders : true,
     waitlist_available: typeof raw.waitlist_available === "boolean" ? raw.waitlist_available : true,
+    new_arrivals: typeof raw.new_arrivals === "boolean" ? raw.new_arrivals : true,
   };
 }
 
@@ -158,6 +161,34 @@ export async function deletePushSubscription(db: DB, userId: string, endpoint: s
   return Boolean(row);
 }
 
+export type PushSubscriptionRecord = {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+};
+
+export function pushErrorStatus(err: unknown): number | undefined {
+  return typeof err === "object" && err !== null && "statusCode" in err
+    ? Number((err as { statusCode: unknown }).statusCode)
+    : undefined;
+}
+
+export function sendWebPush(
+  config: PushConfig,
+  subscription: PushSubscriptionRecord,
+  payload: string,
+): Promise<unknown> {
+  return sendNotification(
+    { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
+    payload,
+    {
+      vapidDetails: config,
+      TTL: 24 * 60 * 60,
+      urgency: "normal",
+    },
+  );
+}
+
 export type PushDeliveryResult = {
   sent: number;
   failed: number;
@@ -223,21 +254,10 @@ export async function deliverPendingPush(
             .returning({ id: pushDeliveries.id });
           if (!claim) continue;
           claimId = claim.id;
-          await sendNotification(
-            { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-            payload,
-            {
-              vapidDetails: config,
-              TTL: 24 * 60 * 60,
-              urgency: "normal",
-            },
-          );
+          await sendWebPush(config, sub, payload);
           result.sent++;
         } catch (err) {
-          const statusCode =
-            typeof err === "object" && err !== null && "statusCode" in err
-              ? Number((err as { statusCode: unknown }).statusCode)
-              : undefined;
+          const statusCode = pushErrorStatus(err);
           if (statusCode === 404 || statusCode === 410) {
             await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
             result.removed++;
@@ -251,6 +271,42 @@ export async function deliverPendingPush(
     } catch (err) {
       result.failed++;
       console.warn("[push] notification failed", n.id, err instanceof Error ? err.message : err);
+    }
+  }
+  return result;
+}
+
+export type PushTestResult = PushDeliveryResult & { noSubscriptions?: boolean };
+
+/** Sends one immediate test notification to every browser registered by the given user. */
+export async function sendTestPush(db: DB, userId: string): Promise<PushTestResult> {
+  const config = pushConfig();
+  if (!config) return { sent: 0, failed: 0, removed: 0, skipped: true };
+
+  const subscriptions = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+  if (subscriptions.length === 0) return { sent: 0, failed: 0, removed: 0, noSubscriptions: true };
+
+  const result: PushTestResult = { sent: 0, failed: 0, removed: 0 };
+  const payload = JSON.stringify({
+    title: "Folio test notification",
+    body: "Browser notifications are working on this device.",
+    href: "/account",
+    notificationId: `test-${randomUUID()}`,
+  });
+
+  for (const sub of subscriptions) {
+    try {
+      await sendWebPush(config, sub, payload);
+      result.sent++;
+    } catch (err) {
+      const statusCode = pushErrorStatus(err);
+      if (statusCode === 404 || statusCode === 410) {
+        await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, sub.id));
+        result.removed++;
+      } else {
+        result.failed++;
+        console.warn("[push] test delivery failed", sub.id, statusCode ?? (err instanceof Error ? err.message : err));
+      }
     }
   }
   return result;
