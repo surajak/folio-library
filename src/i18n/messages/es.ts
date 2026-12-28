@@ -78,8 +78,8 @@ export const es: Messages = {
     waitlistAvailable: "Disponibilidad de la lista de espera",
     waitlistAvailableHint: "Avisarme cuando vuelva a estar disponible un libro que estoy esperando.",
     newArrivals: "Novedades",
-    newArrivalsHint: "Avisarme cuando se añadan nuevos libros a la biblioteca, hasta tres veces al día.",
-    dailyNote: "Los recordatorios de vencimiento y las notificaciones de la lista de espera se envían una vez al día, sobre las 16:00 (hora de India). Las notificaciones de novedades se envían con al menos tres horas de diferencia, hasta tres veces al día, incluso con la aplicación cerrada.",
+    newArrivalsHint: "Avisarme cuando se añadan nuevos libros a la biblioteca.",
+    dailyNote: "Los recordatorios de vencimiento y las notificaciones de la lista de espera se envían una vez al día, sobre las 16:00 (hora de India). La primera notificación de novedades de cada día se envía de inmediato; las siguientes se agrupan y se envían con la próxima actividad en la aplicación.",
     thisBrowserOff: "Las notificaciones están activadas para tu cuenta, pero este navegador aún no está suscrito.",
     enableThisBrowser: "Activar en este navegador",
     statusLabel: "Permiso del navegador: {status}",
@@ -912,6 +912,12 @@ export const es: Messages = {
     personAdded: "{person} añadido ({role}).",
   },
   notify: {
+    newArrival: {
+      titleSingle: "¡Nuevo libro en {library}!",
+      bodySingle: "Ha llegado «{title}» de {author}. Toca para explorar la última incorporación.",
+      titleMultiple: "¡Nuevos libros en {library}!",
+      bodyMultiple: "Han llegado {count} libros nuevos: {books}. Toca para explorar las últimas incorporaciones.",
+    },
     holdReady: {
       title: "«{title}» ya está disponible",
       body: "Ha vuelto un ejemplar de «{title}» a {library}. Pídelo desde la ficha del libro.",

@@ -1,13 +1,15 @@
 // Browser push notifications. Kept free of `server-only` so scripts and tests can import it.
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { sendNotification } from "web-push";
 import type { DB } from "@/lib/db/client";
 import {
+  newArrivalDispatches,
   notificationPreferences,
   notifications,
   pushDeliveries,
   pushSubscriptions,
+  users,
   type Notification,
 } from "@/lib/db/schema";
 
@@ -93,13 +95,22 @@ export async function savePushPreferences(
     categories,
   };
   const now = new Date();
-  await db
-    .insert(notificationPreferences)
-    .values({ userId, enabled: next.enabled, categories: next.categories, updatedAt: now })
-    .onConflictDoUpdate({
-      target: notificationPreferences.userId,
-      set: { enabled: next.enabled, categories: next.categories, updatedAt: now },
-    });
+  await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+    await tx
+      .insert(notificationPreferences)
+      .values({ userId, enabled: next.enabled, categories: next.categories, updatedAt: now })
+      .onConflictDoUpdate({
+        target: notificationPreferences.userId,
+        set: { enabled: next.enabled, categories: next.categories, updatedAt: now },
+      });
+    if (current.categories.new_arrivals && !next.categories.new_arrivals) {
+      await tx
+        .update(newArrivalDispatches)
+        .set({ sentAt: now })
+        .where(and(eq(newArrivalDispatches.userId, userId), isNull(newArrivalDispatches.sentAt)));
+    }
+  });
   return next;
 }
 

@@ -78,8 +78,8 @@ export const it: Messages = {
     waitlistAvailable: "Disponibilità dalla lista d'attesa",
     waitlistAvailableHint: "Avvisami quando un libro che sto aspettando torna disponibile.",
     newArrivals: "Nuovi arrivi",
-    newArrivalsHint: "Avvisami quando vengono aggiunti nuovi libri alla biblioteca, fino a tre volte al giorno.",
-    dailyNote: "I promemoria di scadenza e le notifiche della lista d'attesa vengono inviati una volta al giorno, verso le 16:00 (ora indiana). Le notifiche sui nuovi arrivi vengono inviate a distanza di almeno tre ore, fino a tre volte al giorno, anche con l'app chiusa.",
+    newArrivalsHint: "Avvisami quando vengono aggiunti nuovi libri alla biblioteca.",
+    dailyNote: "I promemoria di scadenza e le notifiche della lista d'attesa vengono inviati una volta al giorno, verso le 16:00 (ora indiana). La prima notifica sui nuovi arrivi di ogni giorno viene inviata subito; le successive vengono raggruppate e inviate alla prossima attività nell'app.",
     thisBrowserOff: "Le notifiche sono attive per il tuo account, ma questo browser non è ancora iscritto.",
     enableThisBrowser: "Attiva su questo browser",
     statusLabel: "Autorizzazione del browser: {status}",
@@ -912,6 +912,12 @@ export const it: Messages = {
     personAdded: "{person} aggiunto ({role}).",
   },
   notify: {
+    newArrival: {
+      titleSingle: "Nuovo libro in {library}!",
+      bodySingle: "«{title}» di {author} è arrivato. Tocca per esplorare l'ultima aggiunta.",
+      titleMultiple: "Nuovi libri in {library}!",
+      bodyMultiple: "Sono arrivati {count} nuovi libri: {books}. Tocca per esplorare le ultime aggiunte.",
+    },
     holdReady: {
       title: "«{title}» è disponibile",
       body: "Una copia di «{title}» è tornata a {library}. Richiedila dalla scheda del libro.",

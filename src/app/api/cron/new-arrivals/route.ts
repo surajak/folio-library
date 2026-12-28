@@ -5,8 +5,9 @@ import { processNewArrivalNotifications } from "@/lib/new-arrivals";
 export const maxDuration = 60;
 
 /**
- * New-arrival digest job. Vercel Cron sends `Authorization: Bearer $CRON_SECRET`.
- * Eligibility (three-hour interval and three-per-IST-day limit) is enforced server-side.
+ * Manual/ops trigger for new-arrival processing. Vercel Cron sends
+ * `Authorization: Bearer $CRON_SECRET`. Normal delivery is event- and activity-driven
+ * (immediate first notification, then queued digests on app activity).
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;

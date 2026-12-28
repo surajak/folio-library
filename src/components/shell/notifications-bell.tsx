@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bell, BellRing, CalendarClock, CheckCheck, Receipt } from "lucide-react";
+import { AlertTriangle, Bell, BellRing, BookOpen, CalendarClock, CheckCheck, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { markNotificationsRead } from "@/lib/actions/library";
@@ -21,7 +21,8 @@ export type NotificationItem = {
     | "request_expired"
     | "return_confirmed"
     | "return_withdrawn"
-    | "return_expired";
+    | "return_expired"
+    | "new_arrival";
   title: string;
   body: string;
   href: string | null;
@@ -41,6 +42,7 @@ const ICON = {
   return_confirmed: CheckCheck,
   return_withdrawn: Bell,
   return_expired: CalendarClock,
+  new_arrival: BookOpen,
 };
 const TONE = {
   due_soon: "text-warning",
@@ -53,6 +55,7 @@ const TONE = {
   return_confirmed: "text-success",
   return_withdrawn: "text-warning",
   return_expired: "text-muted-foreground",
+  new_arrival: "text-primary",
 };
 
 export function NotificationsBell({

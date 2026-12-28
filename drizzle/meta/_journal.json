@@ -92,6 +92,13 @@
       "when": 1797839156747,
       "tag": "0012_new_arrivals",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797839156748,
+      "tag": "0013_new_arrivals_activity",
+      "breakpoints": true
     }
   ]
 }

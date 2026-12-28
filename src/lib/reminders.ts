@@ -1,6 +1,6 @@
 // Notifications and the daily reminder job. Deliberately free of `server-only` so the seed
 // script can run the same job to give the demo realistic notifications.
-import { and, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, ne } from "drizzle-orm";
 import type { DB } from "@/lib/db/client";
 import { loans, notifications, users, type Notification } from "@/lib/db/schema";
 import { emailConfigured, isDeliverable, sendEmail } from "@/lib/email";
@@ -91,7 +91,14 @@ export async function deliverPendingEmails(db: DB, { since = new Date(Date.now()
     .from(notifications)
     .innerJoin(users, eq(users.id, notifications.userId))
 
-    .where(and(isNull(notifications.emailedAt), gte(notifications.createdAt, since), eq(users.isDemo, false)))
+    .where(
+      and(
+        isNull(notifications.emailedAt),
+        gte(notifications.createdAt, since),
+        eq(users.isDemo, false),
+        ne(notifications.kind, "new_arrival"),
+      ),
+    )
     .limit(limit);
   const sendable = pending.filter((p) => isDeliverable(p.email));
   const appUrl = process.env.APP_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");

@@ -251,6 +251,7 @@ describe("migrations", () => {
       "return_confirmed",
       "return_withdrawn",
       "return_expired",
+      "new_arrival",
     ]);
 
     expect(await one<{ table_name: string }>(
@@ -306,7 +307,12 @@ describe("migrations", () => {
     const kinds = await one<{ enumlabel: string }>(
       `select enumlabel from pg_enum join pg_type on pg_enum.enumtypid = pg_type.oid where pg_type.typname = 'notification_kind' order by enumsortorder`,
     );
-    expect(kinds.map((k) => k.enumlabel).slice(-3)).toEqual(["return_confirmed", "return_withdrawn", "return_expired"]);
+    expect(kinds.map((k) => k.enumlabel).slice(-4)).toEqual([
+      "return_confirmed",
+      "return_withdrawn",
+      "return_expired",
+      "new_arrival",
+    ]);
 
     // The partial unique index refuses a second pending request for one loan.
     const [{ id: userId }] = await one<{ id: string }>(`insert into users (email, name) values ('r@test.local', 'R') returning id`);

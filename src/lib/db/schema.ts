@@ -41,6 +41,7 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "return_confirmed",
   "return_withdrawn",
   "return_expired",
+  "new_arrival",
 ]);
 export const borrowRequestStatus = pgEnum("borrow_request_status", [
   "pending",
@@ -385,6 +386,7 @@ export const newArrivalDispatches = pgTable(
     body: text("body").notNull(),
     href: text("href").notNull(),
     bookCount: integer("book_count").notNull(),
+    notificationId: uuid("notification_id").references(() => notifications.id, { onDelete: "set null" }),
     ...timestamps,
     sentAt: timestamp("sent_at", { withTimezone: true }),
   },

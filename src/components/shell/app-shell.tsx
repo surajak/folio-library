@@ -37,6 +37,7 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/logo";
 import { CommandMenu, useCommandMenu } from "@/components/shell/command-menu";
+import { NewArrivalsActivity } from "@/components/shell/new-arrivals-activity";
 import { navFor, type NavItem } from "@/components/shell/nav";
 import { NotificationsBell, type NotificationItem } from "@/components/shell/notifications-bell";
 import { signOutAction, switchAccountAction } from "@/lib/actions/auth";
@@ -229,6 +230,7 @@ export function AppShell({
       </div>
 
       <CommandMenu {...command} user={user} />
+      <NewArrivalsActivity />
     </div>
   );
 }

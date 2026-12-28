@@ -77,8 +77,8 @@ export const en = {
     waitlistAvailable: "Waitlist availability",
     waitlistAvailableHint: "Tell me when a book I'm waiting for is available again.",
     newArrivals: "New arrivals",
-    newArrivalsHint: "Tell me when new books are added to the library, up to three times a day.",
-    dailyNote: "Due-date and waitlist notifications are sent once a day, around 4:00 pm IST. New-arrival notifications are sent at least three hours apart, up to three times a day, even when the app is closed.",
+    newArrivalsHint: "Tell me when new books are added to the library.",
+    dailyNote: "Due-date and waitlist notifications are sent once a day, around 4:00 pm IST. The first new-arrival notification each day is sent right away; later arrivals are grouped and sent with the next app activity.",
     thisBrowserOff: "Notifications are on for your account, but this browser isn't subscribed yet.",
     enableThisBrowser: "Enable on this browser",
     statusLabel: "Browser permission: {status}",
@@ -893,6 +893,12 @@ export const en = {
     personAdded: "{person} added ({role}).",
   },
   notify: {
+    newArrival: {
+      titleSingle: "New book at {library}!",
+      bodySingle: "“{title}” by {author} has arrived. Tap to explore the latest addition.",
+      titleMultiple: "New books at {library}!",
+      bodyMultiple: "{count} new books have arrived: {books}. Tap to explore the latest additions.",
+    },
     holdReady: {
       title: "“{title}” is available now",
       body: "A copy of “{title}” is back at {library}. Borrow it from the book page.",

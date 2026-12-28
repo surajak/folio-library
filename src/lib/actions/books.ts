@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { activity, books, copyConditionEnum, copyStatusEnum, loans } from "@/lib/db/schema";
 import { addCopies, LibraryError, updateCopy } from "@/lib/library";
-import { recordNewArrival } from "@/lib/new-arrivals";
+import { deliverNewArrivalDispatches, recordNewArrival } from "@/lib/new-arrivals";
 import { authorize } from "@/lib/session";
 import { bookInput, type BookInput } from "@/lib/validation";
 import { parseCsv } from "@/lib/csv";
@@ -27,7 +27,7 @@ export async function createBook(input: BookInput) {
     const user = await authorize("books:manage");
     const { copies: count, ...data } = bookInput.parse(input);
     const db = await getDb();
-    const book = await db.transaction(async (tx) => {
+    const { book, dispatchIds } = await db.transaction(async (tx) => {
       const [created] = await tx.insert(books).values({ ...data, createdById: user.id }).returning();
       await tx.insert(activity).values({
         actorId: user.id,
@@ -36,9 +36,16 @@ export async function createBook(input: BookInput) {
         ...activityText("activity.bookCreate", { member: user.name, title: created.title }),
       });
       await addCopies({ bookId: created.id, count, condition: "new", actorId: null }, tx);
-      await recordNewArrival(tx, created.id, created.createdAt);
-      return created;
+      const recorded = await recordNewArrival(tx, created.id, created.createdAt);
+      return { book: created, dispatchIds: recorded.dispatchIds };
     });
+    if (dispatchIds.length) {
+      try {
+        await deliverNewArrivalDispatches(db, dispatchIds, book.createdAt);
+      } catch (err) {
+        console.warn("[new-arrivals] book notification push failed", err instanceof Error ? err.message : err);
+      }
+    }
     revalidatePath("/", "layout");
     const { t } = await getI18n();
     return { message: t("actions.bookAdded", { title: book.title, count }), data: { id: book.id } };
@@ -181,7 +188,8 @@ export async function importBooksCsv(csv: string) {
     if (valid.length > 500) throw new LibraryError("errors.csvTooMany");
 
     const db = await getDb();
-    const copyCount = await db.transaction(async (tx) => {
+    const now = new Date();
+    const { copyCount, dispatchIds } = await db.transaction(async (tx) => {
       const created = await tx
         .insert(books)
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -192,14 +200,21 @@ export async function importBooksCsv(csv: string) {
         await addCopies({ bookId: b.id, count: valid[i].copies, condition: "new", actorId: null }, tx);
         n += valid[i].copies;
       }
-      await recordNewArrival(tx, created.map((b) => b.id));
+      const recorded = await recordNewArrival(tx, created.map((b) => b.id), now);
       await tx.insert(activity).values({
         actorId: user.id,
         action: "book.import",
         ...activityText("activity.bookImport", { member: user.name, count: valid.length, copies: n }),
       });
-      return n;
+      return { copyCount: n, dispatchIds: recorded.dispatchIds };
     });
+    if (dispatchIds.length) {
+      try {
+        await deliverNewArrivalDispatches(db, dispatchIds, now);
+      } catch (err) {
+        console.warn("[new-arrivals] import notification push failed", err instanceof Error ? err.message : err);
+      }
+    }
     revalidatePath("/", "layout");
     const imported = t("actions.imported", { count: valid.length, copies: copyCount });
     return { message: errors.length ? t("actions.importedSkipped", { message: imported, count: errors.length, errors: errors.slice(0, 2).join("; ") }) : imported };
