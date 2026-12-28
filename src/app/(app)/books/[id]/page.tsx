@@ -201,7 +201,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
           </dl>
 
           <Tabs defaultValue="reviews">
-            <TabsList>
+            <TabsList className="w-full justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-fit">
               <TabsTrigger value="reviews">{t("bookPage.reviewsTab", { count: reviews.length })}</TabsTrigger>
               <TabsTrigger value="waitlist">{t("bookPage.waitlistTab", { count: queue.length })}</TabsTrigger>
               {staff && <TabsTrigger value="copies">{t("bookPage.copiesTab", { count: copies.filter((c) => c.status === "active").length })}</TabsTrigger>}
