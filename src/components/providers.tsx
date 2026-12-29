@@ -1,6 +1,7 @@
 "use client";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { ServiceWorkerRegistrar } from "@/components/pwa-register";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nProvider } from "@/i18n/client";
@@ -12,6 +13,7 @@ export function Providers({ locale, messages, children }: { locale: Locale; mess
     <I18nProvider locale={locale} messages={messages}>
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange nonce="">
       <TooltipProvider delayDuration={200}>
+        <ServiceWorkerRegistrar />
         {children}
         <Toaster richColors position="bottom-right" />
       </TooltipProvider>

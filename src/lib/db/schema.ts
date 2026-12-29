@@ -41,6 +41,7 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "return_confirmed",
   "return_withdrawn",
   "return_expired",
+  "new_arrival",
 ]);
 export const borrowRequestStatus = pgEnum("borrow_request_status", [
   "pending",
@@ -317,6 +318,121 @@ export const notifications = pgTable(
   (t) => [index("notifications_user_idx").on(t.userId, t.readAt)],
 );
 
+export const notificationPreferences = pgTable("notification_preferences", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** Master switch for browser push delivery. */
+  enabled: boolean("enabled").notNull().default(false),
+  /** Per-category switches. JSON so new categories need no schema migration. */
+  categories: jsonb("categories")
+    .$type<Record<string, boolean>>()
+    .notNull()
+    .default(sql`'{"due_reminders": true, "waitlist_available": true, "new_arrivals": true}'::jsonb`),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    ...timestamps,
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    notificationId: uuid("notification_id")
+      .notNull()
+      .references(() => notifications.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("push_deliveries_notification_subscription_idx").on(t.notificationId, t.subscriptionId)],
+);
+
+export const newArrivals = pgTable(
+  "new_arrivals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("new_arrivals_book_idx").on(t.bookId)],
+);
+
+export const newArrivalDispatches = pgTable(
+  "new_arrival_dispatches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    href: text("href").notNull(),
+    bookCount: integer("book_count").notNull(),
+    notificationId: uuid("notification_id").references(() => notifications.id, { onDelete: "set null" }),
+    ...timestamps,
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("new_arrival_dispatches_user_created_idx").on(t.userId, t.createdAt),
+    index("new_arrival_dispatches_user_sent_idx").on(t.userId, t.sentAt),
+    uniqueIndex("new_arrival_dispatches_one_open_per_user_idx").on(t.userId).where(sql`${t.sentAt} is null`),
+  ],
+);
+
+export const newArrivalDispatchBooks = pgTable(
+  "new_arrival_dispatch_books",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dispatchId: uuid("dispatch_id")
+      .notNull()
+      .references(() => newArrivalDispatches.id, { onDelete: "cascade" }),
+    arrivalId: uuid("arrival_id")
+      .notNull()
+      .references(() => newArrivals.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    uniqueIndex("new_arrival_dispatch_books_dispatch_arrival_idx").on(t.dispatchId, t.arrivalId),
+    uniqueIndex("new_arrival_dispatch_books_user_arrival_idx").on(t.userId, t.arrivalId),
+    index("new_arrival_dispatch_books_arrival_idx").on(t.arrivalId),
+  ],
+);
+
+export const newArrivalDeliveries = pgTable(
+  "new_arrival_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dispatchId: uuid("dispatch_id")
+      .notNull()
+      .references(() => newArrivalDispatches.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("new_arrival_deliveries_dispatch_subscription_idx").on(t.dispatchId, t.subscriptionId)],
+);
+
 export const reviews = pgTable(
   "reviews",
   {
@@ -403,6 +519,11 @@ export const notificationsRelations = relations(notifications, ({ one }) => ({
   user: one(users, { fields: [notifications.userId], references: [users.id] }),
 }));
 
+export const pushDeliveriesRelations = relations(pushDeliveries, ({ one }) => ({
+  notification: one(notifications, { fields: [pushDeliveries.notificationId], references: [notifications.id] }),
+  subscription: one(pushSubscriptions, { fields: [pushDeliveries.subscriptionId], references: [pushSubscriptions.id] }),
+}));
+
 export const reviewsRelations = relations(reviews, ({ one }) => ({
   book: one(books, { fields: [reviews.bookId], references: [books.id] }),
   user: one(users, { fields: [reviews.userId], references: [users.id] }),
@@ -429,4 +550,8 @@ export type BorrowRequestStatus = (typeof borrowRequestStatus.enumValues)[number
 export type ReturnRequest = typeof returnRequests.$inferSelect;
 export type Fine = typeof fines.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
+export type NotificationPreference = typeof notificationPreferences.$inferSelect;
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+export type NewArrival = typeof newArrivals.$inferSelect;
+export type NewArrivalDispatch = typeof newArrivalDispatches.$inferSelect;
 export type Review = typeof reviews.$inferSelect;
