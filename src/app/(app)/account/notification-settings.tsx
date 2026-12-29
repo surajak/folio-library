@@ -60,6 +60,8 @@ function Notice({
   );
 }
 
+type PendingAction = "master" | "enable" | keyof PushPreferences["categories"];
+
 function ToggleRow({
   id,
   title,
@@ -67,6 +69,7 @@ function ToggleRow({
   checked,
   onCheckedChange,
   disabled,
+  pending = false,
 }: {
   id: string;
   title: string;
@@ -74,16 +77,30 @@ function ToggleRow({
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  pending?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border p-3.5">
+    <div
+      className="flex items-start justify-between gap-4 rounded-lg border p-3.5"
+      aria-busy={pending}
+    >
       <div className="space-y-0.5">
         <label htmlFor={id} className="cursor-pointer text-sm font-medium">
           {title}
         </label>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="flex size-3.5 items-center justify-center" aria-hidden="true">
+          {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+        </span>
+        <Switch
+          id={id}
+          checked={checked}
+          onCheckedChange={onCheckedChange}
+          disabled={disabled || pending}
+        />
+      </div>
     </div>
   );
 }
@@ -103,8 +120,9 @@ export function NotificationSettings({
   const [enabled, setEnabled] = useState(initial.enabled);
   const [categories, setCategories] = useState(initial.categories);
   const [browser, setBrowser] = useState<PushBrowserState | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<PendingAction | null>(null);
   const [testing, setTesting] = useState(false);
+  const busy = pending !== null;
 
   const refreshBrowser = async () => setBrowser(await getPushBrowserState());
 
@@ -118,9 +136,9 @@ export function NotificationSettings({
     };
   }, []);
 
-  const subscribeAndSave = async () => {
+  const subscribeAndSave = async (action: "master" | "enable") => {
     if (busy) return;
-    setBusy(true);
+    setPending(action);
     try {
       const result = await ensurePushSubscription(publicKey);
       if (!result.ok) {
@@ -139,13 +157,13 @@ export function NotificationSettings({
       toast.success(res.message);
       await refreshBrowser();
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const disable = async () => {
     if (busy) return;
-    setBusy(true);
+    setPending("master");
     try {
       const res = await updatePushPreferences({ enabled: false, categories });
       if (!res.ok) {
@@ -157,19 +175,19 @@ export function NotificationSettings({
       await refreshBrowser();
       toast.success(res.message);
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const toggleMaster = (next: boolean) => {
-    if (next) void subscribeAndSave();
+    if (next) void subscribeAndSave("master");
     else void disable();
   };
 
   const toggleCategory = async (key: keyof PushPreferences["categories"], next: boolean) => {
     if (busy) return;
     const updated = { ...categories, [key]: next };
-    setBusy(true);
+    setPending(key);
     try {
       const res = await updatePushPreferences({ enabled, categories: updated });
       if (res.ok) {
@@ -177,7 +195,7 @@ export function NotificationSettings({
         toast.success(res.message);
       } else toast.error(res.error);
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
@@ -234,14 +252,21 @@ export function NotificationSettings({
           checked={enabled}
           onCheckedChange={toggleMaster}
           disabled={masterDisabled}
+          pending={pending === "master"}
         />
 
         {enabled && browser?.supported && configured && permission !== "denied" && !browser.subscribed && (
           <Notice tone="muted">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{t("push.thisBrowserOff")}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => void subscribeAndSave()} disabled={busy}>
-                {busy ? <Loader2 className="animate-spin" /> : null} {t("push.enableThisBrowser")}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void subscribeAndSave("enable")}
+                disabled={busy}
+              >
+                {pending === "enable" ? <Loader2 className="animate-spin" /> : null} {t("push.enableThisBrowser")}
               </Button>
             </div>
           </Notice>
@@ -255,6 +280,7 @@ export function NotificationSettings({
             checked={categories.due_reminders}
             onCheckedChange={(next) => void toggleCategory("due_reminders", next)}
             disabled={busy}
+            pending={pending === "due_reminders"}
           />
           <ToggleRow
             id="push-waitlist-available"
@@ -263,6 +289,7 @@ export function NotificationSettings({
             checked={categories.waitlist_available}
             onCheckedChange={(next) => void toggleCategory("waitlist_available", next)}
             disabled={busy}
+            pending={pending === "waitlist_available"}
           />
           <ToggleRow
             id="push-new-arrivals"
@@ -271,6 +298,7 @@ export function NotificationSettings({
             checked={categories.new_arrivals}
             onCheckedChange={(next) => void toggleCategory("new_arrivals", next)}
             disabled={busy}
+            pending={pending === "new_arrivals"}
           />
         </div>
 
