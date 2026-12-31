@@ -11,20 +11,20 @@ export default async function PublicCatalogLayout({ children }: LayoutProps<"/ca
   const [user, { t }] = await Promise.all([getCurrentUser(), getI18n()]);
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-2 px-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-border/70 bg-background/85 backdrop-blur">
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-2 px-4 sm:px-6">
           <Logo href="/catalog" />
-          <span className="ml-2 hidden rounded-full border px-2 py-0.5 text-xs text-muted-foreground sm:inline">{t("publicCatalog.badge")}</span>
+          <span className="ml-2 hidden rounded-full border bg-card px-2.5 py-0.5 text-xs text-muted-foreground shadow-soft sm:inline">{t("publicCatalog.badge")}</span>
           <div className="ml-auto flex items-center gap-1">
             <LanguageSwitcher />
             {user ? (
-              <Button asChild size="sm">
+              <Button asChild size="sm" className="rounded-xl px-3 shadow-soft">
                 <Link href="/dashboard">
                   <LayoutDashboard /> {t("publicCatalog.openApp")}
                 </Link>
               </Button>
             ) : (
-              <Button asChild size="sm">
+              <Button asChild size="sm" className="rounded-xl px-3 shadow-soft">
                 <Link href="/login">
                   <LogIn /> {t("publicCatalog.signIn")}
                 </Link>

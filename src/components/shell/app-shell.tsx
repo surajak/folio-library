@@ -65,7 +65,7 @@ function NavLinks({ user, badges, onNavigate }: { user: CurrentUser; badges: Rec
   const pathname = usePathname();
   const { t } = useI18n();
   return (
-    <nav className="grid gap-1">
+    <nav className="grid gap-0.5">
       {navFor(user.role).map((item) => {
         const Icon = ICONS[item.icon];
         const active = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
@@ -75,17 +75,18 @@ function NavLinks({ user, badges, onNavigate }: { user: CurrentUser; badges: Rec
             key={item.href}
             href={item.href}
             onClick={onNavigate}
+            aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-[background-color,color,box-shadow]",
               active
-                ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_2px_0_0_var(--primary)]"
-                : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+                ? "bg-card text-primary shadow-soft ring-1 ring-primary/15"
+                : "text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
             )}
           >
             <Icon className={cn("size-4", active && "text-primary")} />
             <span className="flex-1">{t(item.label)}</span>
             {count ? (
-              <span className="rounded-full bg-destructive/15 px-1.5 text-[0.7rem] font-semibold text-destructive tabular-nums">{count}</span>
+              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-destructive/15 px-1.5 py-0.5 text-[0.7rem] font-semibold text-destructive tabular-nums">{count}</span>
             ) : null}
           </Link>
         );
@@ -101,6 +102,7 @@ function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
+      className="rounded-full text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
       aria-label={t("shell.toggleTheme")}
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
@@ -133,7 +135,7 @@ export function AppShell({
   };
 
   const sidebarFooter = (
-    <div className="rounded-lg border bg-card/60 p-3 text-xs text-muted-foreground">
+    <div className="rounded-xl border bg-card/70 p-3 text-xs text-muted-foreground shadow-soft">
       <p className="font-medium text-foreground">{t("shell.tip")}</p>
       {rich("shell.tipSearch", { keys: <><kbd className="rounded border bg-muted px-1 font-mono">Ctrl</kbd> + <kbd className="rounded border bg-muted px-1 font-mono">K</kbd></> })}
     </div>
@@ -142,23 +144,23 @@ export function AppShell({
   return (
     <div className="flex min-h-dvh">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 border-r bg-sidebar px-4 py-5 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-5 border-r border-sidebar-border bg-sidebar px-4 py-5 lg:flex">
         <Logo className="px-2" />
         <NavLinks user={user} badges={badges} />
         <div className="mt-auto">{sidebarFooter}</div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/70 bg-background/85 px-4 backdrop-blur sm:gap-3 sm:px-6">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="lg:hidden" aria-label={t("shell.openMenu")}>
+              <Button variant="ghost" size="icon" className="rounded-full text-muted-foreground hover:bg-secondary/70 hover:text-foreground lg:hidden" aria-label={t("shell.openMenu")}>
                 <Menu />
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-72 bg-sidebar p-5">
               <SheetTitle className="sr-only">{t("shell.navigation")}</SheetTitle>
-              <div className="flex h-full flex-col gap-6">
+              <div className="flex h-full flex-col gap-5">
                 <Logo />
                 <NavLinks user={user} badges={badges} onNavigate={() => setMobileOpen(false)} />
                 <div className="mt-auto">{sidebarFooter}</div>
@@ -169,16 +171,16 @@ export function AppShell({
           <button
             type="button"
             onClick={() => command.setOpen(true)}
-            className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground transition-colors hover:border-primary/30 sm:max-w-md"
+            className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-input/90 bg-card px-3.5 text-sm text-muted-foreground transition-[border-color,box-shadow,color] hover:border-primary/30 hover:text-foreground focus-visible:border-primary/50 focus-visible:ring-4 focus-visible:ring-primary/10 focus-visible:outline-none sm:max-w-md"
           >
             <Search className="size-4" />
             <span className="flex-1 truncate text-left">{t("shell.searchPlaceholder")}</span>
-            <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-[0.7rem] sm:inline">Ctrl K</kbd>
+            <kbd className="hidden rounded-md border border-border/80 bg-muted px-1.5 py-0.5 font-mono text-[0.7rem] sm:inline">Ctrl K</kbd>
           </button>
 
           <div className="ml-auto flex items-center gap-1">
             {can(user.role, "books:manage") && (
-              <Button asChild size="sm" className="hidden sm:inline-flex">
+              <Button asChild size="sm" className="hidden rounded-xl px-3 shadow-soft sm:inline-flex">
                 <Link href="/books/new">
                   <Plus /> {t("shell.addBook")}
                 </Link>
@@ -189,7 +191,7 @@ export function AppShell({
             <ThemeToggle />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" className="rounded-full ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("shell.accountMenu")}>
+                <button type="button" className="rounded-full ring-offset-2 ring-offset-background transition-shadow hover:ring-2 hover:ring-primary/30 focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("shell.accountMenu")}>
                   <Avatar className="size-8">
                     {user.image && <AvatarImage src={user.image} alt="" />}
                     <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">{initials(user.name)}</AvatarFallback>

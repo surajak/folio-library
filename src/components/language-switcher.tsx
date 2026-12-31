@@ -17,7 +17,7 @@ export function LanguageSwitcher({ withLabel = false }: { withLabel?: boolean })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size={withLabel ? "sm" : "icon"} aria-label={t("common.language")}>
+        <Button variant="ghost" size={withLabel ? "sm" : "icon"} className="rounded-full text-muted-foreground hover:bg-secondary/70 hover:text-foreground" aria-label={t("common.language")}>
           {pending ? <Loader2 className="animate-spin" /> : <Languages />}
           {withLabel && LOCALE_NAMES[locale]}
         </Button>
