@@ -163,6 +163,9 @@ export const fr: Messages = {
     chipYears: "Publié {from}–{to}",
     now: "aujourd'hui",
     chipKeywords: "Mots-clés : « {keywords} »",
+    chipLanguage: "Langue : {language}",
+    clearFilters: "Effacer les filtres",
+    removeFilter: "Retirer {filter}",
     availableNow: "Disponible maintenant",
     fields: { all: "Tous les champs", isbn: "ISBN" },
     sorts: {

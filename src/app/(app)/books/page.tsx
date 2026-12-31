@@ -91,21 +91,21 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
       <CatalogToolbar genres={genres} aiAvailable={aiAvailable} />
 
       {interpretation && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-accent/50 px-4 py-3 text-sm">
-          <Sparkles className="size-4 text-primary" />
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/20 bg-accent/50 px-4 py-3 text-sm">
+          <Sparkles className="size-4 shrink-0 text-primary" />
           <span className="text-accent-foreground">{interpretation}</span>
           {chips.map((c) => (
-            <span key={String(c)} className="rounded-full bg-background/80 px-2 py-0.5 text-xs font-medium">
+            <span key={String(c)} className="rounded-full bg-background/80 px-2.5 py-0.5 text-xs font-medium ring-1 ring-primary/10">
               {c}
             </span>
           ))}
         </div>
       )}
-      <div className="mt-6">
+      <div className="mt-7">
         {books.length === 0 ? (
           <EmptyState icon={<SearchX className="size-5" />} title={t("catalogue.noneTitle")}>
-            <div>
-              {rich("catalogue.noneBody", { smart: <strong>{t("catalogue.smartSearch")}</strong> })}
+            <div className="flex flex-col items-center gap-1">
+              <p>{rich("catalogue.noneBody", { smart: <strong>{t("catalogue.smartSearch")}</strong> })}</p>
               {q && !interpretation && aiAvailable && field !== "isbn" && <TrySmartSearch query={q} genres={genres} />}
             </div>
           </EmptyState>

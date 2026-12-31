@@ -31,7 +31,7 @@ export async function generateMetadata() {
 }
 
 const selectClass =
-  "h-10 rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
+  "h-11 rounded-xl border border-input bg-background px-3.5 text-sm outline-none transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 dark:bg-input/30";
 
 export default async function PublicCataloguePage({ searchParams }: PageProps<"/catalog">) {
   const sp = await searchParams;
@@ -62,10 +62,10 @@ export default async function PublicCataloguePage({ searchParams }: PageProps<"/
       </section>
 
       {/* A plain GET form: works without JavaScript and gives shareable search links. */}
-      <form action="/catalog" className="flex flex-col gap-2 rounded-xl border bg-card/60 p-3 md:flex-row md:items-center" role="search">
+      <form action="/catalog" className="flex flex-col gap-2 rounded-2xl border bg-card p-2 shadow-soft md:flex-row md:items-center" role="search">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input name="q" defaultValue={q} placeholder={t("catalogue.placeholder")} aria-label={t("catalogue.searchLabel")} className="h-10 bg-card pl-9" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input name="q" defaultValue={q} placeholder={t("catalogue.placeholder")} aria-label={t("catalogue.searchLabel")} className="h-11 rounded-xl bg-background pl-10" />
         </div>
         <select name="genre" defaultValue={genre ?? ""} aria-label={t("bookFields.genre")} className={selectClass}>
           <option value="">{t("catalogue.allGenres")}</option>
@@ -83,11 +83,11 @@ export default async function PublicCataloguePage({ searchParams }: PageProps<"/
             </option>
           ))}
         </select>
-        <label className="flex h-10 items-center gap-2 px-1 text-sm">
+        <label className="flex h-11 items-center gap-2 px-2.5 text-sm">
           <input type="checkbox" name="available" value="1" defaultChecked={availableOnly} className="size-4 accent-[var(--primary)]" />
           {t("catalogue.availableNow")}
         </label>
-        <Button type="submit" className="h-10">
+        <Button type="submit" className="h-11 rounded-xl px-5">
           {t("command.search")}
         </Button>
       </form>

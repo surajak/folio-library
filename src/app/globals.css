@@ -48,6 +48,9 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --shadow-soft: var(--elevation-soft);
+  --shadow-cover: var(--elevation-cover);
+  --shadow-lift: var(--elevation-lift);
 }
 
 /* "Reading room" palette: warm paper, ink text, deep library green. */
@@ -86,6 +89,9 @@
   --sidebar-accent-foreground: oklch(0.23 0.02 60);
   --sidebar-border: oklch(0.9 0.015 80);
   --sidebar-ring: oklch(0.55 0.09 162);
+  --elevation-soft: 0 1px 2px oklch(0.23 0.02 60 / 0.05), 0 10px 30px -18px oklch(0.23 0.02 60 / 0.22);
+  --elevation-cover: 0 1px 2px oklch(0.23 0.02 60 / 0.14), 0 10px 22px -12px oklch(0.23 0.02 60 / 0.42);
+  --elevation-lift: 0 2px 6px oklch(0.23 0.02 60 / 0.12), 0 24px 40px -18px oklch(0.23 0.02 60 / 0.48);
 }
 
 .dark {
@@ -122,6 +128,9 @@
   --sidebar-accent-foreground: oklch(0.94 0.01 85);
   --sidebar-border: oklch(1 0 0 / 8%);
   --sidebar-ring: oklch(0.6 0.09 160);
+  --elevation-soft: 0 1px 2px oklch(0 0 0 / 0.35), 0 14px 34px -20px oklch(0 0 0 / 0.7);
+  --elevation-cover: 0 1px 2px oklch(0 0 0 / 0.5), 0 12px 26px -12px oklch(0 0 0 / 0.75);
+  --elevation-lift: 0 4px 10px oklch(0 0 0 / 0.45), 0 28px 46px -18px oklch(0 0 0 / 0.85);
 }
 
 @layer base {
@@ -137,11 +146,19 @@
   }
   html {
     @apply font-sans;
+    caret-color: var(--primary);
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent) transparent;
+    scrollbar-width: thin;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 24%, transparent);
+    color: var(--foreground);
   }
   h1,
   h2,
   h3 {
     @apply font-heading tracking-tight;
+    text-wrap: balance;
   }
 }
 

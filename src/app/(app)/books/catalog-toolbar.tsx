@@ -47,6 +47,11 @@ const LANGUAGES: [string, MessageKey][] = [
 
 const AI_PARAMS = { why: null, kw: null, from: null, to: null } as const;
 
+const pillTrigger =
+  "h-8 gap-1 rounded-full border-0 bg-secondary/60 px-3 text-[0.8rem] text-secondary-foreground shadow-none hover:bg-secondary data-[state=open]:bg-accent data-[state=open]:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70";
+const pillTriggerActive =
+  "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent dark:bg-accent dark:hover:bg-accent";
+
 /** URL filter updates plus smart search, shared by the toolbar and the empty-state button. */
 function useCatalogueSmart(genres: string[]) {
   const router = useRouter();
@@ -133,88 +138,197 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
+  const genre = params.get("genre");
+  const language = params.get("language");
+  const available = params.get("available") === "1";
+
+  type FilterChip = { key: string; label: string; reset: Record<string, null> };
+  const chips: FilterChip[] = [];
+  if (!ai) {
+    if (genre) chips.push({ key: "genre", label: t("catalogue.chipGenre", { genre }), reset: { genre: null } });
+    if (language) {
+      const labelKey = LANGUAGES.find(([value]) => value === language)?.[1];
+      if (labelKey) chips.push({ key: "language", label: t("catalogue.chipLanguage", { language: t(labelKey) }), reset: { language: null } });
+    }
+    if (available) chips.push({ key: "available", label: t("catalogue.availableNow"), reset: { available: null } });
+  }
+
   return (
     <div className="space-y-3">
-      <form
-        className="flex flex-col gap-2 sm:flex-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ai) runSmart(q);
-          else update({ q });
-        }}
-      >
-        <div
-          className={cn(
-            "flex flex-1 items-center gap-2 rounded-lg border bg-card pl-3 transition-shadow focus-within:ring-3 focus-within:ring-ring/30",
-            ai && "border-primary/40 bg-accent/40",
-          )}
+      <div className={cn("rounded-2xl border bg-card p-2 shadow-soft transition-colors", ai && "border-primary/30")}>
+        <form
+          className="flex flex-col gap-2 sm:flex-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ai) runSmart(q);
+            else update({ q });
+          }}
         >
-          {pending ? (
-            <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
-          ) : ai ? (
-            <Sparkles className="size-4 shrink-0 text-primary" />
-          ) : (
-            <Search className="size-4 shrink-0 text-muted-foreground" />
-          )}
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={ai ? t("catalogue.smartPlaceholder") : t("catalogue.placeholder")}
-            className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-            aria-label={t("catalogue.searchLabel")}
-          />
-          {q && (
-            <button type="button" aria-label={t("catalogue.clear")} className="text-muted-foreground hover:text-foreground" onClick={() => { setQ(""); update({ q: null }); }}>
-              <X className="size-4" />
-            </button>
-          )}
-          {!ai && (
-            <Select value={params.get("field") ?? "all"} onValueChange={(v) => update({ field: v })}>
-              <SelectTrigger className="h-8 w-[7.5rem] border-0 border-l bg-transparent shadow-none dark:bg-transparent" aria-label={t("catalogue.fieldLabel")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FIELDS.map(([v, l]) => (
-                  <SelectItem key={v} value={v}>
-                    {t(l)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" className="mr-1" aria-label={t("catalogue.scan")} onClick={() => setScanOpen(true)}>
-                <ScanBarcode />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t("catalogue.scanTip")}</TooltipContent>
-          </Tooltip>
-        </div>
-        <div className="flex gap-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
+          <div
+            className={cn(
+              "flex h-11 flex-1 items-center gap-1 rounded-xl border border-input/90 bg-background pl-3 transition-[border-color,box-shadow,background-color] focus-within:border-primary/50 focus-within:ring-4 focus-within:ring-primary/10",
+              ai && "border-primary/40 bg-accent/40",
+            )}
+          >
+            {pending ? (
+              <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+            ) : ai ? (
+              <Sparkles className="size-4 shrink-0 text-primary" />
+            ) : (
+              <Search className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={ai ? t("catalogue.smartPlaceholder") : t("catalogue.placeholder")}
+              className="h-10 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[0.95rem] shadow-none focus-visible:ring-0 dark:bg-transparent"
+              aria-label={t("catalogue.searchLabel")}
+            />
+            {q && (
+              <button
                 type="button"
-                variant={ai ? "default" : "outline"}
-                className="h-10 flex-1 sm:flex-none"
-                disabled={!aiAvailable}
-                onClick={() => (ai ? update({ ai: null, ...AI_PARAMS, genre: null, available: null, sort: null }) : update({ ai: "1" }))}
+                aria-label={t("catalogue.clear")}
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  setQ("");
+                  update({ q: null });
+                }}
               >
-                <Sparkles /> {t("catalogue.smartSearch")}
+                <X className="size-4" />
+              </button>
+            )}
+            {!ai && (
+              <Select value={params.get("field") ?? "all"} onValueChange={(v) => update({ field: v })}>
+                <SelectTrigger
+                  className="mr-1.5 h-7 w-auto max-w-[8.5rem] gap-1 rounded-full border-0 bg-secondary/60 px-2.5 text-xs text-secondary-foreground shadow-none hover:bg-secondary data-[state=open]:bg-accent data-[state=open]:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70 [&_svg]:size-3.5"
+                  aria-label={t("catalogue.fieldLabel")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FIELDS.map(([v, l]) => (
+                    <SelectItem key={v} value={v}>
+                      {t(l)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="mr-1.5 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                  aria-label={t("catalogue.scan")}
+                  onClick={() => setScanOpen(true)}
+                >
+                  <ScanBarcode />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("catalogue.scanTip")}</TooltipContent>
+            </Tooltip>
+          </div>
+          <div className="flex gap-2">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={ai ? "default" : "outline"}
+                  className="h-11 flex-1 rounded-xl px-4 sm:flex-none"
+                  disabled={!aiAvailable}
+                  onClick={() => (ai ? update({ ai: null, ...AI_PARAMS, genre: null, available: null, sort: null }) : update({ ai: "1" }))}
+                >
+                  <Sparkles className={cn(!ai && "text-primary")} /> {t("catalogue.smartSearch")}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                {aiAvailable ? t("catalogue.smartTip") : t("ai.errors.off")}
+              </TooltipContent>
+            </Tooltip>
+            {ai && (
+              <Button type="submit" className="h-11 flex-1 rounded-xl px-4 sm:flex-none" disabled={pending}>
+                {t("command.search")}
               </Button>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs">
-              {aiAvailable ? t("catalogue.smartTip") : t("ai.errors.off")}
-            </TooltipContent>
-          </Tooltip>
-          {ai && (
-            <Button type="submit" className="h-10 flex-1 sm:flex-none" disabled={pending}>
-              {t("command.search")}
-            </Button>
-          )}
+            )}
+          </div>
+        </form>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/70 px-0.5 pt-2.5">
+          <Select value={genre ?? "all"} onValueChange={(v) => update({ genre: v })}>
+            <SelectTrigger className={cn(pillTrigger, "max-w-[11rem]", genre && pillTriggerActive)} aria-label={t("bookFields.genre")}>
+              <SelectValue placeholder={t("catalogue.allGenres")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("catalogue.allGenres")}</SelectItem>
+              {genres.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {g}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={language ?? "all"} onValueChange={(v) => update({ language: v })}>
+            <SelectTrigger className={cn(pillTrigger, "max-w-[10rem]", language && pillTriggerActive)} aria-label={t("bookFields.language")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("catalogue.allLanguages")}</SelectItem>
+              {LANGUAGES.map(([v, l]) => (
+                <SelectItem key={v} value={v}>
+                  {t(l)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={params.get("sort") ?? "relevance"} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
+            <SelectTrigger className={cn(pillTrigger, "max-w-[11rem]", params.get("sort") && pillTriggerActive)} aria-label={t("catalogue.sortBy")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_LABELS.map(([v, l]) => (
+                <SelectItem key={v} value={v}>
+                  {t(l)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div
+            className={cn(
+              "flex h-8 items-center gap-2 rounded-full bg-secondary/50 pr-3 pl-2.5 transition-colors",
+              available && "bg-accent text-accent-foreground",
+            )}
+          >
+            <Switch id="available" checked={available} onCheckedChange={(c) => update({ available: c ? "1" : null })} />
+            <Label htmlFor="available" className="cursor-pointer text-[0.8rem] font-normal">
+              {t("catalogue.availableNow")}
+            </Label>
+          </div>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            className="ml-auto gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5"
+            value={params.get("view") ?? "grid"}
+            onValueChange={(v) => v && update({ view: v === "grid" ? null : v })}
+          >
+            <ToggleGroupItem
+              value="grid"
+              aria-label={t("catalogue.gridView")}
+              className="size-7 min-w-7 rounded-full p-0 hover:bg-background/70 data-[state=on]:bg-card data-[state=on]:text-primary data-[state=on]:shadow-soft"
+            >
+              <LayoutGrid />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="table"
+              aria-label={t("catalogue.tableView")}
+              className="size-7 min-w-7 rounded-full p-0 hover:bg-background/70 data-[state=on]:bg-card data-[state=on]:text-primary data-[state=on]:shadow-soft"
+            >
+              <List />
+            </ToggleGroupItem>
+          </ToggleGroup>
         </div>
-      </form>
+      </div>
 
       {aiPending && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
@@ -222,67 +336,33 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 sm:gap-x-4 sm:gap-y-2">
-        <Select value={params.get("genre") ?? "all"} onValueChange={(v) => update({ genre: v })}>
-          <SelectTrigger className="h-8 w-40 sm:w-44" aria-label={t("bookFields.genre")}>
-            <SelectValue placeholder={t("catalogue.allGenres")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("catalogue.allGenres")}</SelectItem>
-            {genres.map((g) => (
-              <SelectItem key={g} value={g}>
-                {g}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={params.get("language") ?? "all"} onValueChange={(v) => update({ language: v })}>
-          <SelectTrigger className="h-8 w-36 sm:w-40" aria-label={t("bookFields.language")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("catalogue.allLanguages")}</SelectItem>
-            {LANGUAGES.map(([v, l]) => (
-              <SelectItem key={v} value={v}>
-                {t(l)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={params.get("sort") ?? "relevance"} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
-          <SelectTrigger className="h-8 w-40 sm:w-44" aria-label={t("catalogue.sortBy")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {SORT_LABELS.map(([v, l]) => (
-              <SelectItem key={v} value={v}>
-                {t(l)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="flex items-center gap-2">
-          <Switch id="available" checked={params.get("available") === "1"} onCheckedChange={(c) => update({ available: c ? "1" : null })} />
-          <Label htmlFor="available" className="text-sm font-normal">
-            {t("catalogue.availableNow")}
-          </Label>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {chips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex items-center gap-0.5 rounded-full border border-primary/15 bg-accent/70 py-1 pr-1 pl-3 text-xs font-medium text-accent-foreground"
+            >
+              {chip.label}
+              <button
+                type="button"
+                aria-label={t("catalogue.removeFilter", { filter: chip.label })}
+                className="flex size-5 items-center justify-center rounded-full transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => update(chip.reset)}
+              >
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            className="ml-1 text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => update({ genre: null, language: null, available: null, field: null })}
+          >
+            {t("catalogue.clearFilters")}
+          </button>
         </div>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          className="ml-auto"
-          value={params.get("view") ?? "grid"}
-          onValueChange={(v) => v && update({ view: v === "grid" ? null : v })}
-        >
-          <ToggleGroupItem value="grid" aria-label={t("catalogue.gridView")}>
-            <LayoutGrid />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="table" aria-label={t("catalogue.tableView")}>
-            <List />
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
+      )}
 
       <BarcodeScannerDialog
         open={scanOpen}

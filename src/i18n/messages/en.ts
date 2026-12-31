@@ -162,6 +162,9 @@ export const en = {
     chipYears: "Published {from}–{to}",
     now: "now",
     chipKeywords: "Keywords: “{keywords}”",
+    chipLanguage: "Language: {language}",
+    clearFilters: "Clear filters",
+    removeFilter: "Remove {filter}",
     availableNow: "Available now",
     fields: { all: "All fields", isbn: "ISBN" },
     sorts: {
