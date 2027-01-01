@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
@@ -55,6 +62,12 @@ const compactControl =
   "size-11 shrink-0 justify-center gap-0 rounded-full border-0 bg-secondary/60 p-0 text-secondary-foreground shadow-none hover:bg-secondary hover:text-secondary-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70 data-[size=default]:h-11";
 const compactControlActive =
   "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent dark:bg-accent dark:hover:bg-accent";
+const mobileMenu =
+  "min-w-56 max-w-[calc(100vw-2rem)] rounded-xl p-1.5";
+const mobileMenuItem =
+  "min-h-11 rounded-lg py-2.5 pr-8 pl-3 text-sm";
+
+type MobileControl = "search" | "sort" | "genre" | "language" | "available" | "view";
 
 /** URL filter updates plus smart search, shared by the toolbar and the empty-state button. */
 function useCatalogueSmart(genres: string[]) {
@@ -125,6 +138,36 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
   const searchInput = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const sortButton = useRef<HTMLButtonElement>(null);
+  const [busyControl, setBusyControl] = useState<MobileControl | null>(null);
+  const busyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevPending = useRef(false);
+  const paramsKey = params.toString();
+  const lastParamsKey = useRef(paramsKey);
+
+  useEffect(() => {
+    if (lastParamsKey.current !== paramsKey) {
+      lastParamsKey.current = paramsKey;
+      setBusyControl(null);
+    }
+  }, [paramsKey]);
+
+  useEffect(() => {
+    if (prevPending.current && !pending) setBusyControl(null);
+    prevPending.current = pending;
+  }, [pending]);
+
+  useEffect(() => {
+    return () => {
+      if (busyTimer.current) clearTimeout(busyTimer.current);
+    };
+  }, []);
+
+  const runControl = (control: MobileControl, action: () => void) => {
+    setBusyControl(control);
+    if (busyTimer.current) clearTimeout(busyTimer.current);
+    busyTimer.current = setTimeout(() => setBusyControl(null), 8000);
+    action();
+  };
 
   // Links like /books?ai=1&q=… (from the Ctrl+K menu) arrive without an interpretation yet.
   useEffect(() => {
@@ -187,10 +230,11 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
             aria-label={t("catalogue.searchLabel")}
             aria-expanded={searchOpen}
             aria-controls="catalogue-search"
+            aria-busy={busyControl === "search"}
             className={cn(compactControl, (q || ai) && compactControlActive)}
             onClick={toggleSearch}
           >
-            <Search className="size-5" />
+            {busyControl === "search" ? <Loader2 className="size-5 animate-spin" /> : <Search className="size-5" />}
           </Button>
           <Button
             ref={sortButton}
@@ -200,67 +244,104 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
             aria-label={t("catalogue.sortBy")}
             aria-expanded={sortOpen}
             aria-controls={sortOpen ? "catalogue-sort" : undefined}
+            aria-busy={busyControl === "sort"}
             className={cn(compactControl, params.get("sort") && compactControlActive)}
             onClick={toggleSort}
           >
-            <ArrowUpDown className="size-5" />
+            {busyControl === "sort" ? <Loader2 className="size-5 animate-spin" /> : <ArrowUpDown className="size-5" />}
           </Button>
-          <Select value={genre ?? "all"} onValueChange={(v) => update({ genre: v })}>
-            <SelectTrigger
-              aria-label={genre ? `${t("bookFields.genre")}: ${genre}` : t("bookFields.genre")}
-              className={cn(compactControl, "[&>svg]:hidden", genre && compactControlActive)}
-            >
-              <span className="flex items-center justify-center">
-                <Tags className="size-5" />
-              </span>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("catalogue.allGenres")}</SelectItem>
-              {genres.map((g) => (
-                <SelectItem key={g} value={g}>
-                  {g}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={language ?? "all"} onValueChange={(v) => update({ language: v })}>
-            <SelectTrigger
-              aria-label={languageLabel ? `${t("bookFields.language")}: ${t(languageLabel)}` : t("bookFields.language")}
-              className={cn(compactControl, "[&>svg]:hidden", language && compactControlActive)}
-            >
-              <span className="flex items-center justify-center">
-                <Languages className="size-5" />
-              </span>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("catalogue.allLanguages")}</SelectItem>
-              {LANGUAGES.map(([v, l]) => (
-                <SelectItem key={v} value={v}>
-                  {t(l)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={genre ? `${t("bookFields.genre")}: ${genre}` : t("bookFields.genre")}
+                aria-busy={busyControl === "genre"}
+                className={cn(compactControl, genre && compactControlActive)}
+              >
+                {busyControl === "genre" ? <Loader2 className="size-5 animate-spin" /> : <Tags className="size-5" />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" sideOffset={6} className={mobileMenu}>
+              <DropdownMenuRadioGroup
+                value={genre ?? "all"}
+                onValueChange={(v) => {
+                  if (v === (genre ?? "all")) return;
+                  runControl("genre", () => update({ genre: v }));
+                }}
+              >
+                <DropdownMenuRadioItem value="all" className={mobileMenuItem}>
+                  {t("catalogue.allGenres")}
+                </DropdownMenuRadioItem>
+                {genres.map((g) => (
+                  <DropdownMenuRadioItem key={g} value={g} className={mobileMenuItem}>
+                    {g}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={languageLabel ? `${t("bookFields.language")}: ${t(languageLabel)}` : t("bookFields.language")}
+                aria-busy={busyControl === "language"}
+                className={cn(compactControl, language && compactControlActive)}
+              >
+                {busyControl === "language" ? <Loader2 className="size-5 animate-spin" /> : <Languages className="size-5" />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" sideOffset={6} className={mobileMenu}>
+              <DropdownMenuRadioGroup
+                value={language ?? "all"}
+                onValueChange={(v) => {
+                  if (v === (language ?? "all")) return;
+                  runControl("language", () => update({ language: v }));
+                }}
+              >
+                <DropdownMenuRadioItem value="all" className={mobileMenuItem}>
+                  {t("catalogue.allLanguages")}
+                </DropdownMenuRadioItem>
+                {LANGUAGES.map(([v, l]) => (
+                  <DropdownMenuRadioItem key={v} value={v} className={mobileMenuItem}>
+                    {t(l)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label={t("catalogue.availableNow")}
             aria-pressed={available}
+            aria-busy={busyControl === "available"}
             className={cn(compactControl, available && compactControlActive)}
-            onClick={() => update({ available: available ? null : "1" })}
+            onClick={() => runControl("available", () => update({ available: available ? null : "1" }))}
           >
-            <BookCheck className="size-5" />
+            {busyControl === "available" ? <Loader2 className="size-5 animate-spin" /> : <BookCheck className="size-5" />}
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label={isTable ? t("catalogue.gridView") : t("catalogue.tableView")}
+            aria-busy={busyControl === "view"}
             className={compactControl}
-            onClick={() => update({ view: isTable ? null : "table" })}
+            onClick={() => runControl("view", () => update({ view: isTable ? null : "table" }))}
           >
-            {isTable ? <LayoutGrid className="size-5" /> : <List className="size-5" />}
+            {busyControl === "view" ? (
+              <Loader2 className="size-5 animate-spin" />
+            ) : isTable ? (
+              <LayoutGrid className="size-5" />
+            ) : (
+              <List className="size-5" />
+            )}
           </Button>
         </div>
         <form
@@ -280,8 +361,13 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           }}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ai) runSmart(q);
-            else update({ q });
+            if (ai) {
+              if (q.trim()) runControl("search", () => runSmart(q));
+            } else if (q !== (params.get("q") ?? "")) {
+              runControl("search", () => update({ q }));
+            } else {
+              update({ q });
+            }
           }}
         >
           <div
@@ -359,7 +445,10 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
                   variant={ai ? "default" : "outline"}
                   className="h-11 flex-1 rounded-xl px-4 sm:flex-none"
                   disabled={!aiAvailable}
-                  onClick={() => (ai ? update({ ai: null, ...AI_PARAMS, genre: null, available: null, sort: null }) : update({ ai: "1" }))}
+                  onClick={() => {
+                    if (ai) runControl("search", () => update({ ai: null, ...AI_PARAMS, genre: null, available: null, sort: null }));
+                    else runControl("search", () => update({ ai: "1" }));
+                  }}
                 >
                   <Sparkles className={cn(!ai && "text-primary")} /> {t("catalogue.smartSearch")}
                 </Button>
@@ -401,7 +490,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
                     active ? "bg-card font-medium text-primary shadow-soft" : "text-secondary-foreground hover:bg-background/70",
                   )}
                   onClick={() => {
-                    update({ sort: value === "relevance" ? null : value });
+                    if (value !== sort) runControl("sort", () => update({ sort: value === "relevance" ? null : value }));
                     setSortOpen(false);
                     sortButton.current?.focus({ preventScroll: true });
                   }}
