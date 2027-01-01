@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { LayoutGrid, List, Loader2, ScanBarcode, Search, Sparkles, X } from "lucide-react";
+import { ArrowUpDown, Check, LayoutGrid, List, Loader2, ScanBarcode, Search, Sparkles, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -51,6 +51,10 @@ const pillTrigger =
   "h-8 gap-1 rounded-full border-0 bg-secondary/60 px-3 text-[0.8rem] text-secondary-foreground shadow-none hover:bg-secondary data-[state=open]:bg-accent data-[state=open]:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70";
 const pillTriggerActive =
   "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent dark:bg-accent dark:hover:bg-accent";
+const compactControl =
+  "size-11 rounded-full border-0 bg-secondary/60 text-secondary-foreground shadow-none hover:bg-secondary aria-expanded:bg-accent aria-expanded:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70";
+const compactControlActive =
+  "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent aria-expanded:bg-accent dark:bg-accent dark:hover:bg-accent";
 
 /** URL filter updates plus smart search, shared by the toolbar and the empty-state button. */
 function useCatalogueSmart(genres: string[]) {
@@ -113,9 +117,14 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
   const { update, runSmart, aiPending, pending } = useCatalogueSmart(genres);
   const [q, setQ] = useState(params.get("q") ?? "");
   const [scanOpen, setScanOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const ai = params.get("ai") === "1";
   const first = useRef(true);
   const autoRan = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const sortButton = useRef<HTMLButtonElement>(null);
 
   // Links like /books?ai=1&q=… (from the Ctrl+K menu) arrive without an interpretation yet.
   useEffect(() => {
@@ -141,6 +150,20 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
   const genre = params.get("genre");
   const language = params.get("language");
   const available = params.get("available") === "1";
+  const sort = params.get("sort") ?? "relevance";
+
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
+
+  const toggleSearch = () => {
+    setSearchOpen((open) => !open);
+    setSortOpen(false);
+  };
+  const toggleSort = () => {
+    setSortOpen((open) => !open);
+    setSearchOpen(false);
+  };
 
   type FilterChip = { key: string; label: string; reset: Record<string, null> };
   const chips: FilterChip[] = [];
@@ -156,8 +179,71 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
   return (
     <div className="space-y-3">
       <div className={cn("rounded-2xl border bg-card p-2 shadow-soft transition-colors", ai && "border-primary/30")}>
+        <div className="flex items-center gap-2 md:hidden">
+          <Button
+            ref={searchButton}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("catalogue.searchLabel")}
+            aria-expanded={searchOpen}
+            aria-controls="catalogue-search"
+            className={cn(compactControl, (q || ai) && compactControlActive)}
+            onClick={toggleSearch}
+          >
+            <Search className="size-5" />
+          </Button>
+          <Button
+            ref={sortButton}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("catalogue.sortBy")}
+            aria-expanded={sortOpen}
+            aria-controls={sortOpen ? "catalogue-sort" : undefined}
+            className={cn(compactControl, params.get("sort") && compactControlActive)}
+            onClick={toggleSort}
+          >
+            <ArrowUpDown className="size-5" />
+          </Button>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            className="ml-auto gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5"
+            value={params.get("view") ?? "grid"}
+            onValueChange={(v) => v && update({ view: v === "grid" ? null : v })}
+          >
+            <ToggleGroupItem
+              value="grid"
+              aria-label={t("catalogue.gridView")}
+              className="size-10 min-w-10 rounded-full p-0 hover:bg-background/70 data-[state=on]:bg-card data-[state=on]:text-primary data-[state=on]:shadow-soft"
+            >
+              <LayoutGrid className="size-5" />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="table"
+              aria-label={t("catalogue.tableView")}
+              className="size-10 min-w-10 rounded-full p-0 hover:bg-background/70 data-[state=on]:bg-card data-[state=on]:text-primary data-[state=on]:shadow-soft"
+            >
+              <List className="size-5" />
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
         <form
-          className="flex flex-col gap-2 sm:flex-row"
+          id="catalogue-search"
+          className={cn(
+            "flex-col gap-2 sm:flex-row",
+            searchOpen
+              ? "mt-2 flex animate-in fade-in-0 slide-in-from-top-1 duration-150 motion-reduce:animate-none md:mt-0 md:animate-none"
+              : "hidden md:flex",
+          )}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && searchOpen) {
+              e.stopPropagation();
+              setSearchOpen(false);
+              searchButton.current?.focus({ preventScroll: true });
+            }
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             if (ai) runSmart(q);
@@ -178,6 +264,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
               <Search className="size-4 shrink-0 text-muted-foreground" />
             )}
             <Input
+              ref={searchInput}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={ai ? t("catalogue.smartPlaceholder") : t("catalogue.placeholder")}
@@ -255,6 +342,44 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           </div>
         </form>
 
+        {sortOpen && (
+          <div
+            id="catalogue-sort"
+            role="group"
+            aria-label={t("catalogue.sortBy")}
+            className="mt-2 grid gap-1 rounded-xl border border-border/70 bg-secondary/40 p-1.5 animate-in fade-in-0 slide-in-from-top-1 duration-150 motion-reduce:animate-none md:hidden"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSortOpen(false);
+                sortButton.current?.focus({ preventScroll: true });
+              }
+            }}
+          >
+            {SORT_LABELS.map(([value, label]) => {
+              const active = sort === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  className={cn(
+                    "flex h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active ? "bg-card font-medium text-primary shadow-soft" : "text-secondary-foreground hover:bg-background/70",
+                  )}
+                  onClick={() => {
+                    update({ sort: value === "relevance" ? null : value });
+                    setSortOpen(false);
+                    sortButton.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  {t(label)}
+                  {active && <Check className="size-4 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/70 px-0.5 pt-2.5">
           <Select value={genre ?? "all"} onValueChange={(v) => update({ genre: v })}>
             <SelectTrigger className={cn(pillTrigger, "max-w-[11rem]", genre && pillTriggerActive)} aria-label={t("bookFields.genre")}>
@@ -282,8 +407,8 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
               ))}
             </SelectContent>
           </Select>
-          <Select value={params.get("sort") ?? "relevance"} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
-            <SelectTrigger className={cn(pillTrigger, "max-w-[11rem]", params.get("sort") && pillTriggerActive)} aria-label={t("catalogue.sortBy")}>
+          <Select value={sort} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
+            <SelectTrigger className={cn(pillTrigger, "hidden max-w-[11rem] md:flex", params.get("sort") && pillTriggerActive)} aria-label={t("catalogue.sortBy")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -308,7 +433,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           <ToggleGroup
             type="single"
             size="sm"
-            className="ml-auto gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5"
+            className="ml-auto hidden gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5 md:flex"
             value={params.get("view") ?? "grid"}
             onValueChange={(v) => v && update({ view: v === "grid" ? null : v })}
           >

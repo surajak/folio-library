@@ -180,7 +180,7 @@ export function AppShell({
 
           <div className="ml-auto flex items-center gap-1">
             {can(user.role, "books:manage") && (
-              <Button asChild size="sm" className="hidden rounded-xl px-3 shadow-soft sm:inline-flex">
+              <Button asChild size="sm" className="hidden rounded-xl px-3 shadow-soft md:inline-flex">
                 <Link href="/books/new">
                   <Plus /> {t("shell.addBook")}
                 </Link>

@@ -78,7 +78,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
                   <Download /> {t("catalogue.exportCsv")}
                 </a>
               </Button>
-              <Button size="sm" asChild>
+              <Button size="sm" asChild className="hidden md:inline-flex">
                 <Link href="/books/new">
                   <Plus /> {t("shell.addBook")}
                 </Link>
@@ -101,7 +101,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
           ))}
         </div>
       )}
-      <div className="mt-7">
+      <div className={staff ? "mt-7 pb-24 md:pb-0" : "mt-7"}>
         {books.length === 0 ? (
           <EmptyState icon={<SearchX className="size-5" />} title={t("catalogue.noneTitle")}>
             <div className="flex flex-col items-center gap-1">
@@ -115,6 +115,17 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
           <BookGrid books={books} />
         )}
       </div>
+
+      {staff && (
+        <Button
+          asChild
+          className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 h-12 gap-2 rounded-full px-5 text-sm shadow-lift md:hidden"
+        >
+          <Link href="/books/new">
+            <Plus /> {t("shell.addBook")}
+          </Link>
+        </Button>
+      )}
     </>
   );
 }
