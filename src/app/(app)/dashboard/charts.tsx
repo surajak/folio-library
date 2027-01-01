@@ -27,11 +27,11 @@ export function WeeklyLoansChart({ data }: { data: { week: string; loans: number
   );
 }
 
-export function GenreChart({ data }: { data: { genre: string; loans: number }[] }) {
+export function GenreChart({ data, className = "aspect-auto h-56 w-full" }: { data: { genre: string; loans: number }[]; className?: string }) {
   const { t } = useI18n();
   const genreConfig = { loans: { label: t("charts.loans"), color: "var(--chart-2)" } } satisfies ChartConfig;
   return (
-    <ChartContainer config={genreConfig} className="aspect-auto h-56 w-full">
+    <ChartContainer config={genreConfig} className={className}>
       <BarChart data={data} layout="vertical" margin={{ left: 8, right: 16 }}>
         <CartesianGrid horizontal={false} strokeDasharray="3 3" />
         <XAxis type="number" hide allowDecimals={false} />

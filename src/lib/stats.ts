@@ -171,7 +171,7 @@ export async function getReport(days: ReportRange) {
       .orderBy(desc(sql`2`))
       .limit(8),
     db
-      .select({ id: books.id, title: books.title, author: books.author, loans: sql<number>`count(*)::int` })
+      .select({ id: books.id, title: books.title, author: books.author, coverUrl: books.coverUrl, loans: sql<number>`count(*)::int` })
       .from(loans)
       .innerJoin(books, eq(books.id, loans.bookId))
       .where(inRange)

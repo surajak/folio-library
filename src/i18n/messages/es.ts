@@ -596,6 +596,7 @@ export const es: Messages = {
     condition: "Estado de la colección",
     export: "Exportar",
     exportHint: "Archivos CSV para hojas de cálculo o un informe, del periodo indicado arriba.",
+    catalogueHint: "Importa libros desde un archivo CSV o descarga todo el catálogo.",
     summaryWeek: "Resumen por semana",
     summaryMonth: "Resumen por mes",
     everyLoan: "Todos los préstamos",

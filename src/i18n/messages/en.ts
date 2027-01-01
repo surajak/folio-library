@@ -579,6 +579,7 @@ export const en = {
     condition: "Condition of the collection",
     export: "Export",
     exportHint: "CSV files for spreadsheets or a board report, for the period above.",
+    catalogueHint: "Import books from a CSV file or download the full catalogue.",
     summaryWeek: "Summary by week",
     summaryMonth: "Summary by month",
     everyLoan: "Every loan",

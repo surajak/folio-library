@@ -33,7 +33,7 @@ export function ImportCsvButton() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" className="h-11 w-full justify-start rounded-xl sm:h-10">
           <Upload /> {t("csv.import")}
         </Button>
       </DialogTrigger>

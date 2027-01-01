@@ -20,7 +20,7 @@ export function CirculationChart({ data, bucket }: { data: Period[]; bucket: "we
   } satisfies ChartConfig;
   const rows = data.map((d) => ({ period: d.period, onTime: d.loans - d.late, late: d.late }));
   return (
-    <ChartContainer config={circulationConfig} className="aspect-auto h-64 w-full">
+    <ChartContainer config={circulationConfig} className="aspect-auto h-60 w-full sm:h-72">
       <BarChart data={rows} margin={{ left: -20, right: 8, top: 8 }}>
         <CartesianGrid vertical={false} strokeDasharray="3 3" />
         <XAxis dataKey="period" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={label(i18n, bucket)} minTickGap={16} />
@@ -43,7 +43,7 @@ export function FinesChart({ data, bucket }: { data: Period[]; bucket: "week" | 
   const fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
   const rows = data.map((d) => ({ period: d.period, fines: d.finesCents / 100 }));
   return (
-    <ChartContainer config={finesConfig} className="aspect-auto h-64 w-full">
+    <ChartContainer config={finesConfig} className="aspect-auto h-60 w-full sm:h-72">
       <BarChart data={rows} margin={{ left: -8, right: 8, top: 8 }}>
         <CartesianGrid vertical={false} strokeDasharray="3 3" />
         <XAxis dataKey="period" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={label(i18n, bucket)} minTickGap={16} />

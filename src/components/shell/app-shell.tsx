@@ -14,7 +14,6 @@ import {
   MailPlus,
   Menu,
   Moon,
-  Plus,
   RefreshCw,
   Search,
   Settings,
@@ -24,6 +23,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
+import { AddBookLink } from "@/components/books/add-book-link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -180,11 +180,7 @@ export function AppShell({
 
           <div className="ml-auto flex items-center gap-1">
             {can(user.role, "books:manage") && (
-              <Button asChild size="sm" className="hidden rounded-xl px-3 shadow-soft md:inline-flex">
-                <Link href="/books/new">
-                  <Plus /> {t("shell.addBook")}
-                </Link>
-              </Button>
+              <AddBookLink size="sm" className="hidden rounded-xl px-3 shadow-soft md:inline-flex" />
             )}
             <NotificationsBell items={notifications.items} unread={notifications.unread} now={now} />
             <LanguageSwitcher />

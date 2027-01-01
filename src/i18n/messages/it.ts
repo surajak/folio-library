@@ -596,6 +596,7 @@ export const it: Messages = {
     condition: "Condizione della collezione",
     export: "Esporta",
     exportHint: "File CSV per fogli di calcolo o un resoconto, per il periodo indicato sopra.",
+    catalogueHint: "Importa libri da un file CSV o scarica l'intero catalogo.",
     summaryWeek: "Riepilogo per settimana",
     summaryMonth: "Riepilogo per mese",
     everyLoan: "Tutti i prestiti",

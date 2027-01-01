@@ -1,6 +1,5 @@
-import Link from "next/link";
-import { Download, Plus, SearchX, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { SearchX, Sparkles } from "lucide-react";
+import { AddBookLink } from "@/components/books/add-book-link";
 import { BookGrid, BookTable } from "@/components/books/book-views";
 import { EmptyState, PageHeader } from "@/components/books/bits";
 import { aiEnabled } from "@/lib/ai";
@@ -8,7 +7,6 @@ import { getGenres, searchBooks, SEARCH_FIELDS, SEARCH_LANGUAGES, SORTS, type Bo
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { CatalogToolbar, TrySmartSearch } from "./catalog-toolbar";
-import { ImportCsvButton } from "./import-csv";
 import { getI18n } from "@/i18n/server";
 
 export async function generateMetadata() {
@@ -69,23 +67,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
       <PageHeader
         title={t("nav.catalogue")}
         description={q ? t("catalogue.countMatching", { count: books.length, query: q }) : t("catalogue.count", { count: books.length })}
-        actions={
-          staff && (
-            <>
-              <ImportCsvButton />
-              <Button variant="outline" size="sm" asChild>
-                <a href="/api/books/export" download>
-                  <Download /> {t("catalogue.exportCsv")}
-                </a>
-              </Button>
-              <Button size="sm" asChild className="hidden md:inline-flex">
-                <Link href="/books/new">
-                  <Plus /> {t("shell.addBook")}
-                </Link>
-              </Button>
-            </>
-          )
-        }
+        actions={staff && <AddBookLink size="sm" className="hidden md:inline-flex" />}
       />
 
       <CatalogToolbar genres={genres} aiAvailable={aiAvailable} />
@@ -117,14 +99,7 @@ export default async function CataloguePage({ searchParams }: PageProps<"/books"
       </div>
 
       {staff && (
-        <Button
-          asChild
-          className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 h-12 gap-2 rounded-full px-5 text-sm shadow-lift md:hidden"
-        >
-          <Link href="/books/new">
-            <Plus /> {t("shell.addBook")}
-          </Link>
-        </Button>
+        <AddBookLink className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 h-12 gap-2 rounded-full px-5 text-sm shadow-lift md:hidden" />
       )}
     </>
   );
