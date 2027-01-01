@@ -440,6 +440,8 @@ export const en = {
     statusRevoked: "Revoked",
     expires: "Expires",
     create: "Create invitation",
+    invite: "Invite",
+    sheetHint: "They join automatically the first time they sign in with that Google account.",
     revoke: "Revoke",
     empty: "No invitations yet.",
     emptyHint: "Send an invitation by email and choose the role it grants. The person joins automatically the first time they sign in with that Google account.",

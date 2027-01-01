@@ -25,7 +25,8 @@ describe("translations", () => {
   it("defines the invitation keys in English", () => {
     const keys = [
       "nav.invitations", "invitations.title", "invitations.email", "invitations.role",
-      "invitations.status", "invitations.expires", "invitations.create", "invitations.revoke",
+      "invitations.status", "invitations.expires", "invitations.create", "invitations.invite",
+      "invitations.sheetHint", "invitations.revoke",
       "invitations.empty", "invitations.created", "invitations.revoked", "invitations.reissueHint",
       "activity.userInvite", "activity.userInviteRevoke", "activity.userInviteClaim",
       "errors.inviteExists", "errors.inviteNotFound",

@@ -455,6 +455,8 @@ export const it: Messages = {
     statusRevoked: "Revocato",
     expires: "Scade",
     create: "Crea invito",
+    invite: "Invita",
+    sheetHint: "La persona si unisce automaticamente al primo accesso con quell'account Google.",
     revoke: "Revoca",
     empty: "Nessun invito ancora.",
     emptyHint: "Invia un invito via e-mail e scegli il ruolo che concede. La persona si unisce automaticamente al primo accesso con quell'account Google.",

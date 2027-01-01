@@ -455,6 +455,8 @@ export const fr: Messages = {
     statusRevoked: "Révoquée",
     expires: "Expire",
     create: "Créer une invitation",
+    invite: "Inviter",
+    sheetHint: "La personne rejoint la bibliothèque automatiquement lors de sa première connexion avec ce compte Google.",
     revoke: "Révoquer",
     empty: "Aucune invitation pour le moment.",
     emptyHint: "Envoyez une invitation par e-mail et choisissez le rôle qu'elle accorde. La personne rejoint la bibliothèque automatiquement lors de sa première connexion avec ce compte Google.",
