@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpDown, Check, LayoutGrid, List, Loader2, ScanBarcode, Search, Sparkles, X } from "lucide-react";
+import { ArrowUpDown, BookCheck, Check, Languages, LayoutGrid, List, Loader2, ScanBarcode, Search, Sparkles, Tags, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -52,9 +52,9 @@ const pillTrigger =
 const pillTriggerActive =
   "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent dark:bg-accent dark:hover:bg-accent";
 const compactControl =
-  "size-11 rounded-full border-0 bg-secondary/60 text-secondary-foreground shadow-none hover:bg-secondary aria-expanded:bg-accent aria-expanded:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70";
+  "size-11 shrink-0 justify-center gap-0 rounded-full border-0 bg-secondary/60 p-0 text-secondary-foreground shadow-none hover:bg-secondary hover:text-secondary-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground dark:bg-input/40 dark:hover:bg-input/70 data-[size=default]:h-11";
 const compactControlActive =
-  "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent aria-expanded:bg-accent dark:bg-accent dark:hover:bg-accent";
+  "bg-accent text-accent-foreground ring-1 ring-primary/20 hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent dark:bg-accent dark:hover:bg-accent";
 
 /** URL filter updates plus smart search, shared by the toolbar and the empty-state button. */
 function useCatalogueSmart(genres: string[]) {
@@ -151,6 +151,8 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
   const language = params.get("language");
   const available = params.get("available") === "1";
   const sort = params.get("sort") ?? "relevance";
+  const isTable = params.get("view") === "table";
+  const languageLabel = LANGUAGES.find(([value]) => value === language)?.[1];
 
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
@@ -169,17 +171,14 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
   const chips: FilterChip[] = [];
   if (!ai) {
     if (genre) chips.push({ key: "genre", label: t("catalogue.chipGenre", { genre }), reset: { genre: null } });
-    if (language) {
-      const labelKey = LANGUAGES.find(([value]) => value === language)?.[1];
-      if (labelKey) chips.push({ key: "language", label: t("catalogue.chipLanguage", { language: t(labelKey) }), reset: { language: null } });
-    }
+    if (languageLabel) chips.push({ key: "language", label: t("catalogue.chipLanguage", { language: t(languageLabel) }), reset: { language: null } });
     if (available) chips.push({ key: "available", label: t("catalogue.availableNow"), reset: { available: null } });
   }
 
   return (
     <div className="space-y-3">
       <div className={cn("rounded-2xl border bg-card p-2 shadow-soft transition-colors", ai && "border-primary/30")}>
-        <div className="flex items-center gap-2 md:hidden">
+        <div className="grid grid-cols-6 place-items-center md:hidden">
           <Button
             ref={searchButton}
             type="button"
@@ -206,28 +205,63 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           >
             <ArrowUpDown className="size-5" />
           </Button>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            className="ml-auto gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5"
-            value={params.get("view") ?? "grid"}
-            onValueChange={(v) => v && update({ view: v === "grid" ? null : v })}
+          <Select value={genre ?? "all"} onValueChange={(v) => update({ genre: v })}>
+            <SelectTrigger
+              aria-label={genre ? `${t("bookFields.genre")}: ${genre}` : t("bookFields.genre")}
+              className={cn(compactControl, "[&>svg]:hidden", genre && compactControlActive)}
+            >
+              <span className="flex items-center justify-center">
+                <Tags className="size-5" />
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("catalogue.allGenres")}</SelectItem>
+              {genres.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {g}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={language ?? "all"} onValueChange={(v) => update({ language: v })}>
+            <SelectTrigger
+              aria-label={languageLabel ? `${t("bookFields.language")}: ${t(languageLabel)}` : t("bookFields.language")}
+              className={cn(compactControl, "[&>svg]:hidden", language && compactControlActive)}
+            >
+              <span className="flex items-center justify-center">
+                <Languages className="size-5" />
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("catalogue.allLanguages")}</SelectItem>
+              {LANGUAGES.map(([v, l]) => (
+                <SelectItem key={v} value={v}>
+                  {t(l)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("catalogue.availableNow")}
+            aria-pressed={available}
+            className={cn(compactControl, available && compactControlActive)}
+            onClick={() => update({ available: available ? null : "1" })}
           >
-            <ToggleGroupItem
-              value="grid"
-              aria-label={t("catalogue.gridView")}
-              className="size-10 min-w-10 rounded-full p-0 hover:bg-background/70 data-[state=on]:bg-card data-[state=on]:text-primary data-[state=on]:shadow-soft"
-            >
-              <LayoutGrid className="size-5" />
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="table"
-              aria-label={t("catalogue.tableView")}
-              className="size-10 min-w-10 rounded-full p-0 hover:bg-background/70 data-[state=on]:bg-card data-[state=on]:text-primary data-[state=on]:shadow-soft"
-            >
-              <List className="size-5" />
-            </ToggleGroupItem>
-          </ToggleGroup>
+            <BookCheck className="size-5" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={isTable ? t("catalogue.gridView") : t("catalogue.tableView")}
+            className={compactControl}
+            onClick={() => update({ view: isTable ? null : "table" })}
+          >
+            {isTable ? <LayoutGrid className="size-5" /> : <List className="size-5" />}
+          </Button>
         </div>
         <form
           id="catalogue-search"
@@ -380,7 +414,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           </div>
         )}
 
-        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/70 px-0.5 pt-2.5">
+        <div className="mt-2 hidden flex-wrap items-center gap-2 border-t border-border/70 px-0.5 pt-2.5 md:flex">
           <Select value={genre ?? "all"} onValueChange={(v) => update({ genre: v })}>
             <SelectTrigger className={cn(pillTrigger, "max-w-[11rem]", genre && pillTriggerActive)} aria-label={t("bookFields.genre")}>
               <SelectValue placeholder={t("catalogue.allGenres")} />
@@ -408,7 +442,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
             </SelectContent>
           </Select>
           <Select value={sort} onValueChange={(v) => update({ sort: v === "relevance" ? null : v })}>
-            <SelectTrigger className={cn(pillTrigger, "hidden max-w-[11rem] md:flex", params.get("sort") && pillTriggerActive)} aria-label={t("catalogue.sortBy")}>
+            <SelectTrigger className={cn(pillTrigger, "max-w-[11rem]", params.get("sort") && pillTriggerActive)} aria-label={t("catalogue.sortBy")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -433,7 +467,7 @@ export function CatalogToolbar({ genres, aiAvailable }: { genres: string[]; aiAv
           <ToggleGroup
             type="single"
             size="sm"
-            className="ml-auto hidden gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5 md:flex"
+            className="ml-auto gap-0.5 rounded-full border border-border/70 bg-secondary/50 p-0.5"
             value={params.get("view") ?? "grid"}
             onValueChange={(v) => v && update({ view: v === "grid" ? null : v })}
           >
